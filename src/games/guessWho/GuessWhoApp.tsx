@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ConnectionStatus } from '../../types/game';
-import { getOrCreatePlayerId } from '../../network/roomCode';
+import {
+  getOrCreatePlayerId,
+  setSessionPlayerId,
+} from '../../network/roomCode';
 import {
   clearGameSession,
   loadGameSession,
   saveGameSession,
 } from '../../network/sessionPersistence';
+import { useWakeLock } from '../../network/wakeLock';
 import { GW_CHARACTERS, GW_CHARACTER_MAP, PRESET_QUESTIONS, evaluatePresetQuestion } from './characters';
 import { CharacterDetailModal } from './CharacterDetailModal';
 import { CharacterPortrait } from './CharacterPortrait';
@@ -51,12 +55,16 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   const [customQuestion, setCustomQuestion] = useState('');
   const [guessMode, setGuessMode] = useState(false);
   const [pendingGuessId, setPendingGuessId] = useState<string | null>(null);
+  const [pendingUnflipId, setPendingUnflipId] = useState<string | null>(null);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
   const [inspectedChar, setInspectedChar] = useState<{
     id: string;
     context: 'select' | 'secret' | 'board';
   } | null>(null);
+
+  // Jaga layar HP tetap menyala selama berada di dalam room aktif
+  useWakeLock(Boolean(gameState));
 
   const teardown = useCallback(() => {
     if (hostRef.current) {
@@ -94,6 +102,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       onHostStatePersist: (hostState) => {
         saveGameSession<GWHostState>('guesswho', {
           role: 'host',
+          playerId: playerIdRef.current,
           roomCode: hostState.roomCode,
           playerName: name,
           hostState,
@@ -116,6 +125,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         setErrorMessage(null);
         saveGameSession<GWHostState>('guesswho', {
           role: 'client',
+          playerId: playerIdRef.current,
           roomCode: sanitized.roomCode || code,
           playerName: name,
         });
@@ -138,6 +148,10 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       if (saved) {
         setErrorMessage(null);
         setHostClosedInfo(null);
+        if (saved.playerId) {
+          playerIdRef.current = saved.playerId;
+          setSessionPlayerId(saved.playerId);
+        }
         if (saved.role === 'host') {
           setRole('host');
           const host = attachHostInstance(saved.playerName);
@@ -229,10 +243,17 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     setHostClosedInfo(null);
     setGuessMode(false);
     setPendingGuessId(null);
+    setPendingUnflipId(null);
     setShowQuestionSheet(false);
     setShowHistorySheet(false);
     setInspectedChar(null);
   }, [teardown]);
+
+  const handleGoHome = useCallback(() => {
+    clearGameSession('guesswho');
+    teardown();
+    onBackToHome();
+  }, [teardown, onBackToHome]);
 
   const handleCopy = async (kind: 'code' | 'link') => {
     if (!gameState) return;
@@ -274,14 +295,22 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     else clientRef.current?.answerQuestion(answer);
   };
 
+  const executeToggleFlip = (characterId: string) => {
+    setErrorMessage(null);
+    if (role === 'host') hostRef.current?.hostToggleFlip(characterId);
+    else clientRef.current?.toggleFlip(characterId);
+  };
+
   const sendToggleFlip = (characterId: string) => {
     if (guessMode) {
       setPendingGuessId(characterId);
       return;
     }
-    setErrorMessage(null);
-    if (role === 'host') hostRef.current?.hostToggleFlip(characterId);
-    else clientRef.current?.toggleFlip(characterId);
+    if (gameState?.myFlippedIds.includes(characterId)) {
+      setPendingUnflipId(characterId);
+      return;
+    }
+    executeToggleFlip(characterId);
   };
 
   const sendAutoFlip = () => {
@@ -312,6 +341,9 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     : null;
   const pendingGuessChar = pendingGuessId
     ? GW_CHARACTER_MAP.get(pendingGuessId) ?? null
+    : null;
+  const pendingUnflipChar = pendingUnflipId
+    ? GW_CHARACTER_MAP.get(pendingUnflipId) ?? null
     : null;
 
   const isMyTurn =
@@ -346,17 +378,20 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  clearGameSession('guesswho');
-                  teardown();
-                  onBackToHome();
-                }}
+                onClick={handleGoHome}
                 className="text-xs font-semibold px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 transition-colors shrink-0"
               >
                 ← Beranda
               </button>
               <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-bold tracking-tight">TEBAK SIAPA</h1>
+                <button
+                  type="button"
+                  onClick={handleGoHome}
+                  title="Kembali ke Beranda"
+                  className="text-left text-lg sm:text-xl font-bold tracking-tight hover:opacity-85 transition-opacity"
+                >
+                  TEBAK SIAPA
+                </button>
                 <p className="text-xs text-slate-300 truncate">
                   Guess Who? Klasik — Solo Bot AI & Multiplayer P2P
                 </p>
@@ -553,7 +588,14 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         <header className="bg-[#183B56] text-white border-b border-[#122D42]">
           <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="font-bold tracking-tight">TEBAK SIAPA</span>
+              <button
+                type="button"
+                onClick={handleGoHome}
+                title="Kembali ke Beranda"
+                className="font-bold tracking-tight hover:opacity-85 transition-opacity"
+              >
+                TEBAK SIAPA
+              </button>
               <span className="text-xs font-mono bg-white/15 px-2.5 py-1 rounded">
                 {gameState.roomCode}
               </span>
@@ -631,15 +673,28 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               })}
             </div>
 
-            {role === 'client' &&
-        !hostClosedInfo &&
-        (connectionStatus === 'connecting' || connectionStatus === 'disconnected') && (
+            {!hostClosedInfo &&
+        !gameState.vsBot &&
+        ((role === 'client' &&
+          (connectionStatus === 'connecting' || connectionStatus === 'disconnected')) ||
+          (role === 'host' &&
+            (connectionStatus === 'connecting' ||
+              connectionStatus === 'disconnected' ||
+              connectionStatus === 'error'))) && (
           <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
             <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950 font-medium">
-              <span>{statusDetail || 'Menyambung ulang ke Host secara otomatis...'}</span>
+              <span>
+                {statusDetail ||
+                  (role === 'host'
+                    ? 'Menyambung ulang server room...'
+                    : 'Menyambung ulang ke Host secara otomatis...')}
+              </span>
               <button
                 type="button"
-                onClick={() => clientRef.current?.reconnectNow()}
+                onClick={() => {
+                  if (role === 'host') hostRef.current?.reconnectHostNow();
+                  else clientRef.current?.reconnectNow();
+                }}
                 className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
               >
                 Sambung Sekarang
@@ -686,7 +741,14 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         <header className="sticky top-0 z-30 bg-[#183B56] text-white border-b border-[#122D42]">
           <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="font-bold tracking-tight text-sm sm:text-base">TEBAK SIAPA</span>
+              <button
+                type="button"
+                onClick={handleGoHome}
+                title="Kembali ke Beranda"
+                className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85 transition-opacity"
+              >
+                TEBAK SIAPA
+              </button>
               <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded">
                 {gameState.vsBot ? 'VS BOT' : gameState.roomCode}
               </span>
@@ -792,7 +854,14 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       <header className="sticky top-0 z-30 bg-[#183B56] text-white border-b border-[#122D42]">
         <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-bold tracking-tight text-sm sm:text-base">TEBAK SIAPA</span>
+            <button
+              type="button"
+              onClick={handleGoHome}
+              title="Kembali ke Beranda"
+              className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85 transition-opacity"
+            >
+              TEBAK SIAPA
+            </button>
             <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded shrink-0">
               {gameState.vsBot ? 'VS BOT' : gameState.roomCode}
             </span>
@@ -904,15 +973,28 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         </div>
       )}
 
-      {role === 'client' &&
-        !hostClosedInfo &&
-        (connectionStatus === 'connecting' || connectionStatus === 'disconnected') && (
+      {!hostClosedInfo &&
+        !gameState.vsBot &&
+        ((role === 'client' &&
+          (connectionStatus === 'connecting' || connectionStatus === 'disconnected')) ||
+          (role === 'host' &&
+            (connectionStatus === 'connecting' ||
+              connectionStatus === 'disconnected' ||
+              connectionStatus === 'error'))) && (
           <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
             <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950 font-medium">
-              <span>{statusDetail || 'Menyambung ulang ke Host secara otomatis...'}</span>
+              <span>
+                {statusDetail ||
+                  (role === 'host'
+                    ? 'Menyambung ulang server room...'
+                    : 'Menyambung ulang ke Host secara otomatis...')}
+              </span>
               <button
                 type="button"
-                onClick={() => clientRef.current?.reconnectNow()}
+                onClick={() => {
+                  if (role === 'host') hostRef.current?.reconnectHostNow();
+                  else clientRef.current?.reconnectNow();
+                }}
                 className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
               >
                 Sambung Sekarang
@@ -1092,6 +1174,52 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           )}
         </div>
       </div>
+
+      {/* Modal Konfirmasi Buka Kembali Jendela Tertutup */}
+      {pendingUnflipChar && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          onClick={() => setPendingUnflipId(null)}
+        >
+          <div
+            className="w-full max-w-xs rounded-xl bg-white border border-slate-200 shadow-xl p-5 space-y-4 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-20 h-24 mx-auto rounded-lg border-2 border-slate-300 overflow-hidden bg-slate-50">
+              <CharacterPortrait character={pendingUnflipChar} />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[#183B56]">
+                Buka Kembali {pendingUnflipChar.name}?
+              </h2>
+              <p className="text-xs text-slate-600 mt-1">
+                Jendela karakter ini sudah ditutup. Yakin ingin membukanya kembali?
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingUnflipId(null)}
+                className="min-h-[42px] rounded-lg border border-slate-300 text-xs font-semibold text-[#183B56] hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  executeToggleFlip(pendingUnflipChar.id);
+                  setPendingUnflipId(null);
+                }}
+                className="min-h-[42px] rounded-lg bg-[#183B56] hover:bg-[#122D42] text-white text-xs font-bold"
+              >
+                Ya, Buka
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Konfirmasi Tebak Karakter */}
       {pendingGuessChar && (

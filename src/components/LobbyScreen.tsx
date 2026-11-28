@@ -62,7 +62,18 @@ export function LobbyScreen({
               </button>
             )}
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight">SEQUENCE</h1>
+              {onBackToHome ? (
+                <button
+                  type="button"
+                  onClick={onBackToHome}
+                  title="Kembali ke Beranda"
+                  className="text-left text-lg sm:text-xl font-bold tracking-tight hover:opacity-85 transition-opacity"
+                >
+                  SEQUENCE
+                </button>
+              ) : (
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight">SEQUENCE</h1>
+              )}
               <p className="text-xs text-slate-300 truncate">
                 Board Game Multiplayer Peer-to-Peer (WebRTC)
               </p>

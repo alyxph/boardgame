@@ -1,10 +1,56 @@
+import { useEffect, useState } from 'react';
+
 export type SelectedGame = 'sequence' | 'guesswho';
 
 interface HomeScreenProps {
   onSelectGame: (game: SelectedGame) => void;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 export function HomeScreen({ onSelectGame }: HomeScreenProps) {
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as { standalone?: boolean }).standalone === true;
+    if (standalone) {
+      setIsInstalled(true);
+      return;
+    }
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const result = await installPrompt.userChoice;
+    if (result.outcome === 'accepted') {
+      setInstallPrompt(null);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
       <header className="bg-[#183B56] text-white border-b border-[#122D42]">
@@ -15,9 +61,20 @@ export function HomeScreen({ onSelectGame }: HomeScreenProps) {
               Main Sendiri Lawan Bot AI atau Mabar Online P2P Tanpa Server
             </p>
           </div>
-          <span className="hidden sm:inline-block text-xs font-medium px-2.5 py-1 rounded bg-white/10 text-slate-100">
-            100% Client-Side
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {installPrompt && !isInstalled && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#1D74F5] hover:bg-[#155CC9] text-white shadow-xs transition-colors"
+              >
+                Install App
+              </button>
+            )}
+            <span className="hidden sm:inline-block text-xs font-medium px-2.5 py-1 rounded bg-white/10 text-slate-100">
+              100% Client-Side
+            </span>
+          </div>
         </div>
       </header>
 

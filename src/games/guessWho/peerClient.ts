@@ -15,7 +15,7 @@ const CONNECT_TIMEOUT_MS = 10000;
 const HEARTBEAT_INTERVAL_MS = 5000;
 const STALE_TIMEOUT_MS = 13000;
 const WAKE_VERIFY_TIMEOUT_MS = 4000;
-const RECONNECT_DELAYS_MS = [1500, 2500, 4000, 6000, 8000, 10000] as const;
+const RECONNECT_DELAYS_MS = [1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 10000, 12000] as const;
 
 export class GuessWhoPeerClient {
   private peer: Peer | null = null;
@@ -278,6 +278,7 @@ export class GuessWhoPeerClient {
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.handleLifecycleResume);
+      window.addEventListener('pageshow', this.handleLifecycleResume);
     }
   }
 
@@ -289,6 +290,7 @@ export class GuessWhoPeerClient {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleLifecycleResume);
+      window.removeEventListener('pageshow', this.handleLifecycleResume);
     }
   }
 

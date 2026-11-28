@@ -45,6 +45,16 @@ export function getOrCreatePlayerId(): string {
   }
 }
 
+export function setSessionPlayerId(playerId: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined' && playerId) {
+      sessionStorage.setItem(PLAYER_ID_STORAGE_KEY, playerId);
+    }
+  } catch {
+    // abaikan
+  }
+}
+
 export function getRoomCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
   const params = new URLSearchParams(window.location.search);

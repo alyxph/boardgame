@@ -20,6 +20,8 @@ import {
 import type { GWClientMessage, GWHostMessage, GWHostState, GWSanitizedState } from './types';
 
 const GW_PEER_PREFIX = 'guesswho-p2p-';
+const HOST_REBIND_DELAYS_MS = [1500, 2500, 4000, 6000, 8000, 10000, 10000, 12000] as const;
+const HOST_VERIFY_TIMEOUT_MS = 3500;
 
 export function generateGWRoomCode(): string {
   const num = Math.floor(1000 + Math.random() * 9000);
@@ -69,17 +71,17 @@ export class GuessWhoPeerHost {
   private hostPlayerId = '';
   private callbacks: GWHostCallbacks;
   private destroyed = false;
+  private rebindAttempt = 0;
+
   private botTimer: ReturnType<typeof setTimeout> | null = null;
-  private resumeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private rebindTimer: ReturnType<typeof setTimeout> | null = null;
+  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
   private lifecycleAttached = false;
 
   constructor(callbacks: GWHostCallbacks) {
     this.callbacks = callbacks;
   }
 
-  /**
-   * Mode Solo vs Bot AI berjalan 100% lokal tanpa membutuhkan server signaling P2P.
-   */
   public startSoloVsBot(hostPlayerId: string, hostName: string): void {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
@@ -98,11 +100,17 @@ export class GuessWhoPeerHost {
   public startP2P(hostPlayerId: string, hostName: string, attempt = 0): void {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
+    this.rebindAttempt = 0;
     this.callbacks.onStatusChange('connecting', 'Membuat room Tebak Siapa...');
 
     const roomCode = generateGWRoomCode();
-    const peerId = gwRoomCodeToPeerId(roomCode);
-    const peer = new Peer(peerId, { config: PEER_CONFIG });
+    const initialState = createInitialGWHostState(
+      roomCode,
+      { id: hostPlayerId, name: hostName },
+      false,
+    );
+
+    const peer = new Peer(gwRoomCodeToPeerId(roomCode), { config: PEER_CONFIG });
     this.peer = peer;
     this.attachLifecycleListeners();
 
@@ -111,11 +119,8 @@ export class GuessWhoPeerHost {
         peer.destroy();
         return;
       }
-      this.state = createInitialGWHostState(
-        roomCode,
-        { id: hostPlayerId, name: hostName },
-        false,
-      );
+      this.state = initialState;
+      this.rebindAttempt = 0;
       this.callbacks.onStatusChange('connected', `Room ${roomCode} aktif`);
       this.broadcastState();
     });
@@ -130,13 +135,10 @@ export class GuessWhoPeerHost {
     });
   }
 
-  public resumeFromSavedState(
-    hostPlayerId: string,
-    savedState: GWHostState,
-    attempt = 0,
-  ): void {
+  public resumeFromSavedState(hostPlayerId: string, savedState: GWHostState): void {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
+    this.rebindAttempt = 0;
 
     if (savedState.vsBot) {
       this.state = savedState;
@@ -145,50 +147,122 @@ export class GuessWhoPeerHost {
       return;
     }
 
-    this.callbacks.onStatusChange(
-      'connecting',
-      `Memulihkan room ${savedState.roomCode}...`,
-    );
-
     const normalizedPlayers = savedState.players.map((p) =>
       p.isHost || p.isBot ? { ...p, connected: true } : { ...p, connected: false },
     );
-    const resumedState: GWHostState = {
+    this.state = {
       ...savedState,
       players: normalizedPlayers,
     };
-    this.state = resumedState;
 
-    const peerId = gwRoomCodeToPeerId(savedState.roomCode);
-    const peer = new Peer(peerId, { config: PEER_CONFIG });
-    this.peer = peer;
+    this.callbacks.onStateChange(sanitizeGWStateForPlayer(this.state, this.hostPlayerId));
+    this.scheduleBotIfNeeded();
     this.attachLifecycleListeners();
+    this.bindPeerForExistingState();
+  }
+
+  public reconnectHostNow(): void {
+    if (this.destroyed || !this.state || this.state.vsBot) return;
+    this.rebindAttempt = 0;
+    this.clearRebindTimers();
+    this.bindPeerForExistingState();
+  }
+
+  private bindPeerForExistingState(): void {
+    if (this.destroyed || !this.state || this.state.vsBot) return;
+    this.clearRebindTimers();
+
+    if (this.peer) {
+      try {
+        this.peer.destroy();
+      } catch {
+        // abaikan
+      }
+      this.peer = null;
+    }
+
+    const roomCode = this.state.roomCode;
+    this.callbacks.onStatusChange(
+      'connecting',
+      this.rebindAttempt > 0
+        ? `Menyambung ulang room ${roomCode} (${this.rebindAttempt}/${HOST_REBIND_DELAYS_MS.length})...`
+        : `Menyambung ke server room ${roomCode}...`,
+    );
+
+    const peer = new Peer(gwRoomCodeToPeerId(roomCode), { config: PEER_CONFIG });
+    this.peer = peer;
 
     peer.on('open', () => {
       if (this.destroyed) {
         peer.destroy();
         return;
       }
-      this.callbacks.onStatusChange('connected', `Room ${savedState.roomCode} aktif`);
-      this.broadcastState();
+      this.rebindAttempt = 0;
+      this.clearRebindTimers();
+      this.callbacks.onStatusChange('connected', `Room ${roomCode} aktif kembali`);
     });
 
-    this.attachPeerListeners(peer, () => {
-      if (attempt < 6) {
-        peer.destroy();
-        this.resumeRetryTimer = setTimeout(() => {
-          this.resumeRetryTimer = null;
-          if (!this.destroyed) {
-            this.resumeFromSavedState(hostPlayerId, resumedState, attempt + 1);
-          }
-        }, 1500);
-        return true;
-      }
-      return false;
-    });
+    this.attachPeerListeners(peer, () => false);
   }
 
-  private attachPeerListeners(peer: Peer, onUnavailableId: () => boolean): void {
+  private schedulePeerRebind(reason: string): void {
+    if (this.destroyed || !this.state || this.state.vsBot) return;
+    if (this.rebindTimer) return;
+
+    if (this.rebindAttempt >= HOST_REBIND_DELAYS_MS.length) {
+      this.callbacks.onStatusChange(
+        'disconnected',
+        `${reason} Ketuk "Sambung Ulang" untuk mengaktifkan room kembali.`,
+      );
+      return;
+    }
+
+    const delay = HOST_REBIND_DELAYS_MS[this.rebindAttempt];
+    this.rebindAttempt += 1;
+    this.callbacks.onStatusChange(
+      'connecting',
+      `${reason} (${this.rebindAttempt}/${HOST_REBIND_DELAYS_MS.length})...`,
+    );
+
+    this.rebindTimer = setTimeout(() => {
+      this.rebindTimer = null;
+      this.bindPeerForExistingState();
+    }, delay);
+  }
+
+  private verifyOrRebindPeer(): void {
+    if (this.destroyed || !this.state || this.state.vsBot) return;
+    if (!this.peer || this.peer.destroyed) {
+      this.reconnectHostNow();
+      return;
+    }
+    if (this.peer.disconnected || !this.peer.open) {
+      this.callbacks.onStatusChange(
+        'connecting',
+        `Memulihkan room ${this.state.roomCode}...`,
+      );
+      if (this.peer.disconnected && !this.peer.destroyed) {
+        try {
+          this.peer.reconnect();
+        } catch {
+          this.reconnectHostNow();
+          return;
+        }
+      }
+      if (this.verifyTimer) clearTimeout(this.verifyTimer);
+      this.verifyTimer = setTimeout(() => {
+        this.verifyTimer = null;
+        if (this.destroyed || !this.state) return;
+        if (!this.peer || this.peer.destroyed || this.peer.disconnected || !this.peer.open) {
+          this.bindPeerForExistingState();
+        } else {
+          this.callbacks.onStatusChange('connected', `Room ${this.state.roomCode} aktif`);
+        }
+      }, HOST_VERIFY_TIMEOUT_MS);
+    }
+  }
+
+  private attachPeerListeners(peer: Peer, onInitialUnavailableId: () => boolean): void {
     peer.on('connection', (conn) => {
       if (this.destroyed) {
         conn.close();
@@ -199,16 +273,28 @@ export class GuessWhoPeerHost {
 
     peer.on('disconnected', () => {
       if (this.destroyed) return;
-      this.callbacks.onStatusChange('disconnected', 'Koneksi signaling terputus...');
-      if (!peer.destroyed) peer.reconnect();
+      if (this.state && !this.state.vsBot) {
+        this.verifyOrRebindPeer();
+      }
     });
 
     peer.on('error', (err) => {
       if (this.destroyed) return;
       const errType = (err as { type?: string }).type;
-      if (errType === 'unavailable-id' && onUnavailableId()) {
+
+      if (!this.state && errType === 'unavailable-id' && onInitialUnavailableId()) {
         return;
       }
+
+      if (this.state && !this.state.vsBot) {
+        this.schedulePeerRebind(
+          errType === 'unavailable-id'
+            ? `Menunggu server melepaskan room ${this.state.roomCode}`
+            : 'Koneksi server room terputus',
+        );
+        return;
+      }
+
       this.callbacks.onStatusChange('error', 'Gagal membuat room.');
       this.callbacks.onError(
         `Kesalahan jaringan Host: ${err.message || errType || 'tidak diketahui'}`,
@@ -217,11 +303,9 @@ export class GuessWhoPeerHost {
   }
 
   private handleLifecycleResume = (): void => {
-    if (this.destroyed || !this.peer || this.peer.destroyed) return;
+    if (this.destroyed || !this.state || this.state.vsBot) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    if (this.peer.disconnected) {
-      this.peer.reconnect();
-    }
+    this.verifyOrRebindPeer();
   };
 
   private attachLifecycleListeners(): void {
@@ -232,6 +316,8 @@ export class GuessWhoPeerHost {
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.handleLifecycleResume);
+      window.addEventListener('focus', this.handleLifecycleResume);
+      window.addEventListener('pageshow', this.handleLifecycleResume);
     }
   }
 
@@ -243,6 +329,8 @@ export class GuessWhoPeerHost {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleLifecycleResume);
+      window.removeEventListener('focus', this.handleLifecycleResume);
+      window.removeEventListener('pageshow', this.handleLifecycleResume);
     }
   }
 
@@ -373,15 +461,23 @@ export class GuessWhoPeerHost {
     this.scheduleBotIfNeeded();
   }
 
-  private clearTimers(): void {
+  private clearRebindTimers(): void {
+    if (this.rebindTimer) {
+      clearTimeout(this.rebindTimer);
+      this.rebindTimer = null;
+    }
+    if (this.verifyTimer) {
+      clearTimeout(this.verifyTimer);
+      this.verifyTimer = null;
+    }
+  }
+
+  private clearAllTimers(): void {
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
     }
-    if (this.resumeRetryTimer) {
-      clearTimeout(this.resumeRetryTimer);
-      this.resumeRetryTimer = null;
-    }
+    this.clearRebindTimers();
   }
 
   private scheduleBotIfNeeded(): void {
@@ -545,7 +641,7 @@ export class GuessWhoPeerHost {
 
   public suspendForUnload(): void {
     this.destroyed = true;
-    this.clearTimers();
+    this.clearAllTimers();
     this.detachLifecycleListeners();
     for (const entry of this.peers.values()) {
       try {
@@ -564,7 +660,7 @@ export class GuessWhoPeerHost {
 
   public destroy(): void {
     this.destroyed = true;
-    this.clearTimers();
+    this.clearAllTimers();
     this.detachLifecycleListeners();
     for (const entry of this.peers.values()) {
       try {

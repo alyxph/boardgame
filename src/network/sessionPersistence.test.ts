@@ -52,40 +52,52 @@ describe('Session Persistence & Reconnect State Recovery', () => {
       configurable: true,
       writable: true,
     });
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
   });
 
-  it('menyimpan, memuat, kedaluwarsa (TTL), dan menghapus sesi game di sessionStorage', () => {
+  it('menyimpan, memuat, kedaluwarsa (TTL), dan fallback ke localStorage saat sessionStorage terhapus', () => {
     const t0 = 1_000_000;
     saveGameSession(
       'sequence',
       {
         role: 'client',
+        playerId: 'uuid-budi',
         roomCode: 'SEQ-4821',
         playerName: 'Budi',
       },
       t0,
     );
 
-    const loadedValid = loadGameSession('sequence', t0 + 60_000);
-    expect(loadedValid).toEqual({
+    // Simulasikan OS HP mematikan tab/PWA (sessionStorage kosong, localStorage tetap ada)
+    globalThis.sessionStorage.clear();
+
+    const loadedFromLocal = loadGameSession('sequence', t0 + 60_000);
+    expect(loadedFromLocal).toEqual({
       role: 'client',
+      playerId: 'uuid-budi',
       roomCode: 'SEQ-4821',
       playerName: 'Budi',
       savedAt: t0,
     });
 
-    // Setelah melewati TTL 30 menit, sesi otomatis dihapus
+    // Setelah melewati TTL 30 menit, sesi otomatis dihapus dari kedua storage
     const loadedExpired = loadGameSession('sequence', t0 + SESSION_TTL_MS + 1);
     expect(loadedExpired).toBeNull();
     expect(loadGameSession('sequence', t0 + 100)).toBeNull();
 
-    // Uji clearGameSession
+    // Uji clearGameSession membersihkan sessionStorage & localStorage
     saveGameSession(
       'guesswho',
       {
-        role: 'client',
+        role: 'host',
+        playerId: 'uuid-sari',
         roomCode: 'GW-7777',
         playerName: 'Sari',
+        hostState: createInitialGWHostState('GW-7777', { id: 'uuid-sari', name: 'Sari' }, false),
       },
       t0,
     );

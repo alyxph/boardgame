@@ -21,6 +21,7 @@ interface WaitingRoomProps {
   onRemoveBot: (botId: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
+  onBackToHome?: () => void;
 }
 
 const TEAM_STYLES: Record<TeamColor, { badge: string; dot: string; border: string }> = {
@@ -53,6 +54,7 @@ export function WaitingRoom({
   onRemoveBot,
   onStartGame,
   onLeaveRoom,
+  onBackToHome,
 }: WaitingRoomProps) {
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
 
@@ -94,7 +96,18 @@ export function WaitingRoom({
       <header className="bg-[#183B56] text-white border-b border-[#122D42]">
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="font-bold tracking-tight text-base sm:text-lg">SEQUENCE</span>
+            {onBackToHome ? (
+              <button
+                type="button"
+                onClick={onBackToHome}
+                title="Kembali ke Beranda"
+                className="font-bold tracking-tight text-base sm:text-lg hover:opacity-85 transition-opacity"
+              >
+                SEQUENCE
+              </button>
+            ) : (
+              <span className="font-bold tracking-tight text-base sm:text-lg">SEQUENCE</span>
+            )}
             <span className="text-xs font-mono bg-white/15 px-2.5 py-1 rounded">
               {state.roomCode}
             </span>

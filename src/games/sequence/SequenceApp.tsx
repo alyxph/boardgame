@@ -10,12 +10,17 @@ import { getTeamsForCount, getValidTargets } from '../../game/rules';
 import { isOneEyedJack } from '../../game/deck';
 import { SequencePeerHost } from '../../network/peerHost';
 import { SequencePeerClient } from '../../network/peerClient';
-import { getOrCreatePlayerId, getRoomCodeFromUrl } from '../../network/roomCode';
+import {
+  getOrCreatePlayerId,
+  getRoomCodeFromUrl,
+  setSessionPlayerId,
+} from '../../network/roomCode';
 import {
   clearGameSession,
   loadGameSession,
   saveGameSession,
 } from '../../network/sessionPersistence';
+import { useWakeLock } from '../../network/wakeLock';
 import { LobbyScreen } from '../../components/LobbyScreen';
 import { WaitingRoom } from '../../components/WaitingRoom';
 import { GameBoard } from '../../components/GameBoard';
@@ -58,6 +63,9 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
   const [boardZoomed, setBoardZoomed] = useState(false);
   const [showMobileInfo, setShowMobileInfo] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
+
+  // Jaga layar HP tetap menyala selama berada di dalam room aktif
+  useWakeLock(Boolean(gameState));
 
   const initialRoomCode = useMemo(
     () => propRoomCode ?? getRoomCodeFromUrl(),
@@ -102,6 +110,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
       onHostStatePersist: (hostState) => {
         saveGameSession<HostGameState>('sequence', {
           role: 'host',
+          playerId: playerIdRef.current,
           roomCode: hostState.roomCode,
           playerName: hostName,
           hostState,
@@ -124,6 +133,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         setErrorMessage(null);
         saveGameSession<HostGameState>('sequence', {
           role: 'client',
+          playerId: playerIdRef.current,
           roomCode: sanitized.roomCode || roomCode,
           playerName,
         });
@@ -149,6 +159,10 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
       if (saved) {
         setErrorMessage(null);
         setHostClosedInfo(null);
+        if (saved.playerId) {
+          playerIdRef.current = saved.playerId;
+          setSessionPlayerId(saved.playerId);
+        }
         if (saved.role === 'host') {
           setRole('host');
           const host = attachHostInstance(saved.playerName);
@@ -233,6 +247,12 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     setBoardZoomed(false);
     setShowMobileInfo(false);
   }, [teardownNetwork]);
+
+  const handleGoHome = useCallback(() => {
+    clearGameSession('sequence');
+    teardownNetwork();
+    onBackToHome();
+  }, [teardownNetwork, onBackToHome]);
 
   const handleSelectTeam = useCallback(
     (team: TeamColor) => {
@@ -338,11 +358,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
         onClearError={() => setErrorMessage(null)}
-        onBackToHome={() => {
-          clearGameSession('sequence');
-          teardownNetwork();
-          onBackToHome();
-        }}
+        onBackToHome={handleGoHome}
       />
     );
   }
@@ -393,10 +409,42 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     </div>
   );
 
+  // Banner reconnecting otomatis untuk Host maupun Client
+  const reconnectBanner =
+    !hostClosedInfo &&
+    ((role === 'client' &&
+      (connectionStatus === 'connecting' || connectionStatus === 'disconnected')) ||
+      (role === 'host' &&
+        (connectionStatus === 'connecting' ||
+          connectionStatus === 'disconnected' ||
+          connectionStatus === 'error'))) ? (
+      <div className="shrink-0 max-w-7xl w-full mx-auto px-2.5 sm:px-4 pt-2">
+        <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-950 font-medium">
+          <span>
+            {statusDetail ||
+              (role === 'host'
+                ? 'Menyambung ulang server room...'
+                : 'Menyambung ulang ke Host secara otomatis...')}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (role === 'host') hostRef.current?.reconnectHostNow();
+              else clientRef.current?.reconnectNow();
+            }}
+            className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+          >
+            Sambung Sekarang
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   // Layar Ruang Tunggu
   if (gameState.phase === 'waiting') {
     return (
       <>
+        {reconnectBanner}
         <WaitingRoom
           state={gameState}
           isHost={role === 'host'}
@@ -409,6 +457,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
           onRemoveBot={handleRemoveBot}
           onStartGame={handleStartGame}
           onLeaveRoom={handleLeaveRoom}
+          onBackToHome={handleGoHome}
         />
         {hostDisconnectedOverlay}
       </>
@@ -427,7 +476,14 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
       <header className="shrink-0 bg-[#183B56] text-white border-b border-[#122D42]">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-bold tracking-tight text-sm sm:text-base">SEQUENCE</span>
+            <button
+              type="button"
+              onClick={handleGoHome}
+              title="Kembali ke Beranda"
+              className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85 transition-opacity"
+            >
+              SEQUENCE
+            </button>
             <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded shrink-0">
               {gameState.roomCode}
             </span>
@@ -538,23 +594,8 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         </div>
       </div>
 
-      {/* Banner reconnecting otomatis untuk Client */}
-      {role === 'client' &&
-        !hostClosedInfo &&
-        (connectionStatus === 'connecting' || connectionStatus === 'disconnected') && (
-          <div className="shrink-0 max-w-7xl w-full mx-auto px-2.5 sm:px-4 pt-2">
-            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-950 font-medium">
-              <span>{statusDetail || 'Menyambung ulang ke Host secara otomatis...'}</span>
-              <button
-                type="button"
-                onClick={() => clientRef.current?.reconnectNow()}
-                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
-              >
-                Sambung Sekarang
-              </button>
-            </div>
-          </div>
-        )}
+      {/* Banner reconnecting otomatis untuk Host maupun Client */}
+      {reconnectBanner}
 
       {/* Banner peringatan jika ada pemain terputus atau error validasi */}
       {(errorMessage || disconnectedPlayers.length > 0) && (
