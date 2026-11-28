@@ -28,12 +28,6 @@ import { PlayerHand } from '../../components/PlayerHand';
 import { GameSidebar } from '../../components/GameSidebar';
 import { GameOverModal } from '../../components/GameOverModal';
 
-const TEAM_SHORT_DOT: Record<TeamColor, { dot: string; short: string }> = {
-  blue: { dot: 'bg-[#1D63DC]', short: 'B' },
-  green: { dot: 'bg-[#15803D]', short: 'H' },
-  red: { dot: 'bg-[#DC2626]', short: 'M' },
-};
-
 const VICTORY_BANNER_STYLE: Record<TeamColor, string> = {
   blue: 'bg-[#1D63DC] border-[#0F3F96] text-white',
   green: 'bg-[#15803D] border-[#0B5226] text-white',
@@ -542,58 +536,6 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         </div>
       </header>
 
-      {/* Strip status ringkas khusus HP (giliran, skor Sequence, tombol zoom papan) */}
-      <div className="lg:hidden shrink-0 bg-white border-b border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {isMyTurn ? (
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#183B56] text-white text-[11px] font-bold shrink-0">
-              Giliran Anda
-            </span>
-          ) : currentTurnPlayer ? (
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 text-[#183B56] text-[11px] font-semibold truncate">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${TEAM_SHORT_DOT[currentTurnPlayer.team].dot}`}
-              />
-              <span className="truncate">Giliran {currentTurnPlayer.name}</span>
-            </span>
-          ) : (
-            <span className="text-[11px] font-semibold text-slate-600">Selesai</span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#183B56] tabular-nums">
-            {teams.map((team) => {
-              const count = gameState.sequences.filter((s) => s.team === team).length;
-              return (
-                <span
-                  key={team}
-                  className="inline-flex items-center gap-1 bg-slate-100 px-1.5 py-0.5 rounded"
-                  title={TEAM_LABELS[team]}
-                >
-                  <span className={`w-2 h-2 rounded-full ${TEAM_SHORT_DOT[team].dot}`} />
-                  {count}/{gameState.targetSequences}
-                </span>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setBoardZoomed((z) => !z)}
-            aria-pressed={boardZoomed}
-            className={[
-              'px-2 py-0.5 rounded border text-[11px] font-semibold transition-colors',
-              boardZoomed
-                ? 'bg-[#183B56] text-white border-[#183B56]'
-                : 'bg-white text-[#183B56] border-slate-300',
-            ].join(' ')}
-          >
-            {boardZoomed ? 'Normal' : 'Perbesar'}
-          </button>
-        </div>
-      </div>
-
       {/* Banner reconnecting otomatis untuk Host maupun Client */}
       {reconnectBanner}
 
@@ -658,12 +600,11 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
           {/* Kolom Utama: Papan 10x10 + Kartu Tangan */}
           <div className="flex-1 min-h-0 flex flex-col overflow-visible lg:space-y-3">
             <div
-              className={[
-                'flex-1 min-h-0 flex px-1 py-1 lg:block lg:p-0',
+              className={
                 boardZoomed
-                  ? 'overflow-auto items-start justify-start'
-                  : 'items-center justify-center',
-              ].join(' ')}
+                  ? 'flex-1 min-h-0 flex overflow-auto items-start justify-start px-1 py-1 lg:block lg:p-0'
+                  : 'flex-1 min-h-0 flex items-center justify-center px-1.5 py-1.5 lg:block lg:p-0'
+              }
             >
               <GameBoard
                 board={gameState.board}
@@ -682,6 +623,19 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
                 hand={gameState.myHand}
                 myTeam={myPlayer.team}
                 isMyTurn={isMyTurn}
+                currentTurnPlayer={
+                  currentTurnPlayer
+                    ? { name: currentTurnPlayer.name, team: currentTurnPlayer.team }
+                    : null
+                }
+                isFinished={gameState.phase === 'finished'}
+                teamScores={teams.map((team) => ({
+                  team,
+                  count: gameState.sequences.filter((s) => s.team === team).length,
+                }))}
+                targetSequences={gameState.targetSequences}
+                boardZoomed={boardZoomed}
+                onToggleBoardZoom={() => setBoardZoomed((z) => !z)}
                 selectedCardId={selectedCardId}
                 hasExchangedDeadCardThisTurn={gameState.hasExchangedDeadCardThisTurn}
                 validTargetCount={validTargets.length}

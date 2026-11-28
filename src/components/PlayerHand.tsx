@@ -1,4 +1,4 @@
-import type { BoardCell, Card, TeamColor } from '../types/game';
+import { TEAM_LABELS, type BoardCell, type Card, type TeamColor } from '../types/game';
 import { formatCardLabel, hasAnyLegalMove, isDeadCard } from '../game/rules';
 import { isOneEyedJack, isTwoEyedJack } from '../game/deck';
 import { CardView } from './CardView';
@@ -8,6 +8,12 @@ interface PlayerHandProps {
   hand: Card[];
   myTeam: TeamColor;
   isMyTurn: boolean;
+  currentTurnPlayer: { name: string; team: TeamColor } | null;
+  isFinished?: boolean;
+  teamScores?: { team: TeamColor; count: number }[];
+  targetSequences?: number;
+  boardZoomed?: boolean;
+  onToggleBoardZoom?: () => void;
   selectedCardId: string | null;
   hasExchangedDeadCardThisTurn: boolean;
   validTargetCount: number;
@@ -15,6 +21,12 @@ interface PlayerHandProps {
   onExchangeDeadCard: (cardId: string) => void;
   onPassTurn: () => void;
 }
+
+const TEAM_ACCENT: Record<TeamColor, { dot: string; topBorder: string }> = {
+  blue: { dot: 'bg-[#1D63DC]', topBorder: 'border-t-2 border-t-[#1D63DC]' },
+  green: { dot: 'bg-[#15803D]', topBorder: 'border-t-2 border-t-[#15803D]' },
+  red: { dot: 'bg-[#DC2626]', topBorder: 'border-t-2 border-t-[#DC2626]' },
+};
 
 function getFanOverlapClass(count: number): string {
   if (count >= 7) return '-ml-[34px] sm:-ml-[24px]';
@@ -28,6 +40,12 @@ export function PlayerHand({
   hand,
   myTeam,
   isMyTurn,
+  currentTurnPlayer,
+  isFinished = false,
+  teamScores,
+  targetSequences = 2,
+  boardZoomed = false,
+  onToggleBoardZoom,
   selectedCardId,
   hasExchangedDeadCardThisTurn,
   validTargetCount,
@@ -46,8 +64,10 @@ export function PlayerHand({
   const hasLegal = hasAnyLegalMove(board, hand, myTeam);
   const canPass = isMyTurn && !hasLegal && !canExchangeDead;
 
-  let helperText = 'Menunggu giliran pemain lain...';
-  if (selectedCard) {
+  let helperText = 'Menunggu langkah...';
+  if (isFinished) {
+    helperText = 'Permainan berakhir.';
+  } else if (selectedCard) {
     if (!isMyTurn) {
       helperText = 'Kartu terbuka — tunggu giliran Anda untuk memainkan.';
     } else if (selectedIsDead) {
@@ -68,24 +88,90 @@ export function PlayerHand({
     helperText =
       deadCards.length > 0 && !hasExchangedDeadCardThisTurn
         ? 'Ketuk kartu untuk memilih atau tukar Dead Card.'
-        : 'Ketuk kartu di kipas untuk melihat & memilih.';
+        : '';
   }
+
+  const showSecondaryRow = Boolean(selectedCard || helperText || canExchangeDead || canPass);
 
   const total = hand.length;
   const mid = (total - 1) / 2;
   const stepDeg = total >= 7 ? 5 : total === 6 ? 5.8 : total === 5 ? 6.5 : 7.5;
   const overlapClass = getFanOverlapClass(total);
+  const sectionTopBorder =
+    isMyTurn && !isFinished ? TEAM_ACCENT[myTeam].topBorder : 'border-t border-slate-200';
 
   return (
     <section
       aria-label="Kartu di tangan Anda"
-      className="relative z-20 shrink-0 overflow-visible bg-white border-t border-slate-200 px-2.5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] lg:rounded-xl lg:border lg:p-4 lg:shadow-xs"
+      className={`relative z-20 shrink-0 overflow-visible bg-white ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] lg:rounded-xl lg:border lg:p-4 lg:shadow-xs`}
     >
-      {/* Baris status ringkas & badge kartu terpilih */}
-      <div className="flex items-center justify-between gap-2 min-h-[28px]">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {selectedCard ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#183B56] text-white text-[11px] font-bold shrink-0">
+      {/* Baris 1: Skor di pinggir kiri, giliran di tengah, tombol perbesar di kanan */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 min-h-[28px]">
+        <div className="flex items-center gap-1 justify-self-start lg:hidden">
+          {teamScores?.map(({ team, count }) => (
+            <span
+              key={team}
+              title={TEAM_LABELS[team]}
+              className="inline-flex items-center gap-1 bg-slate-100 px-1.5 py-0.5 rounded text-[11px] font-bold text-[#183B56] tabular-nums"
+            >
+              <span className={`w-2 h-2 rounded-full ${TEAM_ACCENT[team].dot}`} />
+              {count}/{targetSequences}
+            </span>
+          ))}
+        </div>
+
+        <div className="justify-self-center min-w-0 max-w-full">
+          {isFinished ? (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold">
+              Permainan Selesai
+            </span>
+          ) : isMyTurn ? (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#183B56] text-white text-[11px] sm:text-xs font-extrabold uppercase tracking-wide shadow-xs"
+            >
+              <span
+                className={`w-2 h-2 rounded-full animate-pulse ${TEAM_ACCENT[myTeam].dot} ring-1 ring-white/80`}
+              />
+              GILIRAN ANDA
+            </span>
+          ) : currentTurnPlayer ? (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-[#183B56] text-[11px] sm:text-xs font-bold max-w-[160px] sm:max-w-none"
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${TEAM_ACCENT[currentTurnPlayer.team].dot}`}
+              />
+              <span className="truncate">Giliran {currentTurnPlayer.name}</span>
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-1 justify-self-end lg:hidden">
+          {onToggleBoardZoom && (
+            <button
+              type="button"
+              onClick={onToggleBoardZoom}
+              aria-pressed={boardZoomed}
+              className={[
+                'px-2 py-0.5 rounded border text-[11px] font-semibold transition-colors',
+                boardZoomed
+                  ? 'bg-[#183B56] text-white border-[#183B56]'
+                  : 'bg-white text-[#183B56] border-slate-300',
+              ].join(' ')}
+            >
+              {boardZoomed ? 'Normal' : 'Perbesar'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Baris 2: Info kartu terpilih, panduan singkat di tengah & tombol aksi */}
+      {showSecondaryRow && (
+        <div className="mt-1 flex items-center justify-center flex-wrap gap-1.5 min-h-[18px]">
+          {selectedCard && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 text-white text-[11px] font-bold shrink-0">
               {formatCardLabel(selectedCard)}
               {isTwoEyedJack(selectedCard)
                 ? ' Wild'
@@ -93,20 +179,17 @@ export function PlayerHand({
                   ? ' Cabut'
                   : ''}
             </span>
-          ) : (
-            <h2 className="hidden lg:inline text-xs font-bold uppercase tracking-wide text-[#183B56] shrink-0">
-              Kartu Anda ({hand.length})
-            </h2>
           )}
-          <p className="text-[11px] sm:text-xs text-slate-600 truncate">{helperText}</p>
-        </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+          {helperText && (
+            <p className="text-[11px] sm:text-xs text-slate-600 text-center">{helperText}</p>
+          )}
+
           {canExchangeDead && deadCardToExchange && (
             <button
               type="button"
               onClick={() => onExchangeDeadCard(deadCardToExchange.id)}
-              className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] sm:text-xs font-semibold transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] sm:text-xs font-semibold transition-colors"
             >
               Tukar Dead ({formatCardLabel(deadCardToExchange)})
             </button>
@@ -116,16 +199,16 @@ export function PlayerHand({
             <button
               type="button"
               onClick={onPassTurn}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-semibold transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-semibold transition-colors"
             >
               Lewati Giliran
             </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* Kipas kartu melengkung seperti memegang kartu asli; kartu terpilih timbul tegak di depan */}
-      <div className="relative flex items-end justify-center pt-5 pb-2 overflow-visible min-h-[132px] sm:min-h-[154px]">
+      <div className="relative flex items-end justify-center pt-4 pb-5 sm:pt-5 sm:pb-5 overflow-visible min-h-[132px] sm:min-h-[154px]">
         {hand.length === 0 ? (
           <p className="text-xs text-slate-400 py-4">Tidak ada kartu di tangan.</p>
         ) : (

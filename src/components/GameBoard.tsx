@@ -48,13 +48,17 @@ export function GameBoard({
         'bg-[#102A43] border-2 border-[#0B1E33] ring-1 ring-inset ring-amber-300/35 rounded-xl shadow-md',
         zoomed
           ? 'w-[560px] max-w-none p-2'
-          : 'w-full max-w-[660px] mx-auto p-1 sm:p-2',
+          : 'w-full h-full max-w-[660px] max-h-[min(100%,calc(100vw_*_1.42),740px)] lg:h-auto lg:max-h-none mx-auto p-1 sm:p-2',
       ].join(' ')}
     >
       <div
         role="grid"
         aria-label="Papan Sequence 10 kali 10"
-        className="grid grid-cols-10 gap-[2px] sm:gap-1 aspect-square"
+        className={
+          zoomed
+            ? 'grid grid-cols-10 gap-[2px] sm:gap-1 aspect-square'
+            : 'grid grid-cols-10 grid-rows-[repeat(10,minmax(0,1fr))] gap-[2px] sm:gap-1 w-full h-full lg:h-auto lg:aspect-square'
+        }
       >
         {board.map((row) =>
           row.map((cell) => {
@@ -242,7 +246,7 @@ export function GameBoard({
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <div
                       className={[
-                        'w-[74%] h-[74%] rounded-full border-2 flex items-center justify-center',
+                        'w-[74%] max-h-[74%] aspect-square rounded-full border-2 flex items-center justify-center',
                         'shadow-[inset_0_2px_3px_rgba(255,255,255,0.42),inset_0_-2px_4px_rgba(0,0,0,0.38),0_2px_4px_rgba(0,0,0,0.4)]',
                         chipInfo.fill,
                         cell.locked
