@@ -24,11 +24,13 @@ import {
   startGame,
 } from '../game/rules';
 import { chooseBotAction } from '../game/botAi';
+import { RelayHostChannel, type PeerLink } from './mqttRelay';
 import { generateRoomCode, PEER_CONFIG, roomCodeToPeerId } from './roomCode';
 
 interface PeerEntry {
-  conn: DataConnection;
+  link: PeerLink;
   playerId: string | null;
+  lastSeenAt: number;
 }
 
 export interface HostCallbacks {
@@ -40,24 +42,63 @@ export interface HostCallbacks {
 
 const HOST_REBIND_DELAYS_MS = [1500, 2500, 4000, 6000, 8000, 10000, 10000, 12000] as const;
 const HOST_VERIFY_TIMEOUT_MS = 3500;
+const RELAY_SWEEP_INTERVAL_MS = 10000;
+const RELAY_PEER_TIMEOUT_MS = 18000;
+
+function wrapDataConnection(conn: DataConnection): PeerLink {
+  return {
+    id: `p2p:${conn.peer}`,
+    isRelay: false,
+    get open() {
+      return conn.open;
+    },
+    send(msg: unknown) {
+      if (conn.open) {
+        try {
+          conn.send(msg);
+        } catch {
+          // abaikan
+        }
+        return;
+      }
+      conn.once('open', () => {
+        try {
+          conn.send(msg);
+        } catch {
+          // abaikan
+        }
+      });
+    },
+    close() {
+      try {
+        conn.close();
+      } catch {
+        // abaikan
+      }
+    },
+  };
+}
 
 /**
- * Host-Authoritative PeerJS controller (topologi Star).
- * Memisahkan state permainan dari koneksi signaling PeerJS sehingga apabila HP Host
- * terkunci/jaringan putus, state & kode room tetap utuh dan Host otomatis mengikat ulang Peer ID yang sama.
+ * Host-Authoritative Hybrid controller (PeerJS WebRTC + WSS Relay fallback).
+ * Klien di jaringan yang sama terhubung langsung via P2P, sedangkan klien dari jaringan/ISP
+ * berbeda (CGNAT/Symmetric NAT) otomatis tersambung mulus melalui WSS Relay.
  */
 export class SequencePeerHost {
   private peer: Peer | null = null;
+  private relay: RelayHostChannel | null = null;
   private peers = new Map<string, PeerEntry>();
   private state: HostGameState | null = null;
   private hostPlayerId = '';
   private callbacks: HostCallbacks;
   private destroyed = false;
   private rebindAttempt = 0;
+  private roomActivated = false;
 
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private rebindTimer: ReturnType<typeof setTimeout> | null = null;
   private verifyTimer: ReturnType<typeof setTimeout> | null = null;
+  private relaySweepTimer: ReturnType<typeof setInterval> | null = null;
   private lifecycleAttached = false;
 
   constructor(callbacks: HostCallbacks) {
@@ -68,12 +109,12 @@ export class SequencePeerHost {
     hostPlayerId: string,
     hostName: string,
     initialBotCount: 0 | 1 | 2 = 0,
-    attempt = 0,
   ): void {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
     this.rebindAttempt = 0;
-    this.callbacks.onStatusChange('connecting', 'Membuat room P2P...');
+    this.roomActivated = false;
+    this.callbacks.onStatusChange('connecting', 'Membuat room online...');
 
     const roomCode = generateRoomCode();
     let initialState = createInitialHostState(roomCode, {
@@ -86,31 +127,12 @@ export class SequencePeerHost {
         initialState = added.state;
       }
     }
+    this.state = initialState;
 
-    const peerId = roomCodeToPeerId(roomCode);
-    const peer = new Peer(peerId, { config: PEER_CONFIG });
-    this.peer = peer;
     this.attachLifecycleListeners();
-
-    peer.on('open', () => {
-      if (this.destroyed) {
-        peer.destroy();
-        return;
-      }
-      this.state = initialState;
-      this.rebindAttempt = 0;
-      this.callbacks.onStatusChange('connected', `Room ${roomCode} aktif`);
-      this.broadcastState();
-    });
-
-    this.attachPeerListeners(peer, () => {
-      if (attempt < 5) {
-        peer.destroy();
-        this.start(hostPlayerId, hostName, initialBotCount, attempt + 1);
-        return true;
-      }
-      return false;
-    });
+    this.startRelayChannel(roomCode);
+    this.startRelaySweep();
+    this.bindPeerForExistingState(true);
   }
 
   /**
@@ -120,6 +142,7 @@ export class SequencePeerHost {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
     this.rebindAttempt = 0;
+    this.roomActivated = false;
 
     const normalizedPlayers = savedState.players.map((p) =>
       p.isHost || p.isBot ? { ...p, connected: true } : { ...p, connected: false },
@@ -129,21 +152,69 @@ export class SequencePeerHost {
       players: normalizedPlayers,
     };
 
-    // Segera render state lokal agar Host bisa langsung melihat papan & skor
     this.callbacks.onStateChange(sanitizeStateForPlayer(this.state, this.hostPlayerId));
     this.scheduleBotTurnIfNeeded();
     this.attachLifecycleListeners();
-    this.bindPeerForExistingState();
+    this.startRelayChannel(savedState.roomCode);
+    this.startRelaySweep();
+    this.bindPeerForExistingState(false);
   }
 
   public reconnectHostNow(): void {
     if (this.destroyed || !this.state) return;
     this.rebindAttempt = 0;
     this.clearRebindTimers();
-    this.bindPeerForExistingState();
+    this.relay?.ensureConnected();
+    this.bindPeerForExistingState(false);
   }
 
-  private bindPeerForExistingState(): void {
+  private activateRoomIfNeeded(roomCode: string): void {
+    if (this.destroyed || !this.state) return;
+    this.callbacks.onStatusChange('connected', `Room ${roomCode} aktif`);
+    if (!this.roomActivated) {
+      this.roomActivated = true;
+      this.broadcastState();
+    }
+  }
+
+  private startRelayChannel(roomCode: string): void {
+    if (this.relay) {
+      this.relay.close();
+      this.relay = null;
+    }
+
+    this.relay = new RelayHostChannel('sequence', roomCode, {
+      onReady: () => {
+        this.activateRoomIfNeeded(roomCode);
+      },
+      onMessage: (link, raw) => {
+        if (this.destroyed || !this.state || !raw || typeof raw !== 'object') return;
+        let entry = this.peers.get(link.id);
+        if (!entry) {
+          entry = { link, playerId: null, lastSeenAt: Date.now() };
+          this.peers.set(link.id, entry);
+        } else {
+          entry.lastSeenAt = Date.now();
+        }
+        this.handleClientMessage(entry, raw as ClientMessage);
+      },
+    });
+  }
+
+  private startRelaySweep(): void {
+    if (this.relaySweepTimer) clearInterval(this.relaySweepTimer);
+    this.relaySweepTimer = setInterval(() => {
+      if (this.destroyed || !this.state) return;
+      const now = Date.now();
+      for (const [linkId, entry] of this.peers.entries()) {
+        if (entry.link.isRelay && now - entry.lastSeenAt > RELAY_PEER_TIMEOUT_MS) {
+          this.handlePeerDisconnect(linkId);
+        }
+      }
+    }, RELAY_SWEEP_INTERVAL_MS);
+  }
+
+  private bindPeerForExistingState(isInitialStart: boolean): void {
     if (this.destroyed || !this.state) return;
     this.clearRebindTimers();
 
@@ -157,12 +228,16 @@ export class SequencePeerHost {
     }
 
     const roomCode = this.state.roomCode;
-    this.callbacks.onStatusChange(
-      'connecting',
-      this.rebindAttempt > 0
-        ? `Menyambung ulang room ${roomCode} (${this.rebindAttempt}/${HOST_REBIND_DELAYS_MS.length})...`
-        : `Menyambung ke server room ${roomCode}...`,
-    );
+    if (!this.relay?.isReady()) {
+      this.callbacks.onStatusChange(
+        'connecting',
+        this.rebindAttempt > 0
+          ? `Menyambung ulang room ${roomCode} (${this.rebindAttempt}/${HOST_REBIND_DELAYS_MS.length})...`
+          : isInitialStart
+            ? `Membuka room ${roomCode}...`
+            : `Menyambung ke server room ${roomCode}...`,
+      );
+    }
 
     const peer = new Peer(roomCodeToPeerId(roomCode), { config: PEER_CONFIG });
     this.peer = peer;
@@ -174,20 +249,26 @@ export class SequencePeerHost {
       }
       this.rebindAttempt = 0;
       this.clearRebindTimers();
-      this.callbacks.onStatusChange('connected', `Room ${roomCode} aktif kembali`);
+      this.activateRoomIfNeeded(roomCode);
     });
 
-    this.attachPeerListeners(peer, () => false);
+    this.attachPeerListeners(peer);
   }
 
   private schedulePeerRebind(reason: string): void {
     if (this.destroyed || !this.state) return;
     if (this.rebindTimer) return;
 
+    // Jika Relay Online aktif, room tetap online dan dapat diakses klien
+    if (this.relay?.isReady()) {
+      this.callbacks.onStatusChange('connected', `Room ${this.state.roomCode} aktif (Relay)`);
+      return;
+    }
+
     if (this.rebindAttempt >= HOST_REBIND_DELAYS_MS.length) {
       this.callbacks.onStatusChange(
         'disconnected',
-        `${reason} Ketuk "Sambung Ulang" untuk mengaktifkan room kembali.`,
+        `${reason} Ketuk "Sambung Sekarang" untuk mengaktifkan room kembali.`,
       );
       return;
     }
@@ -201,21 +282,25 @@ export class SequencePeerHost {
 
     this.rebindTimer = setTimeout(() => {
       this.rebindTimer = null;
-      this.bindPeerForExistingState();
+      this.bindPeerForExistingState(false);
     }, delay);
   }
 
   private verifyOrRebindPeer(): void {
     if (this.destroyed || !this.state) return;
+    this.relay?.ensureConnected();
+
     if (!this.peer || this.peer.destroyed) {
       this.reconnectHostNow();
       return;
     }
     if (this.peer.disconnected || !this.peer.open) {
-      this.callbacks.onStatusChange(
-        'connecting',
-        `Memulihkan room ${this.state.roomCode}...`,
-      );
+      if (!this.relay?.isReady()) {
+        this.callbacks.onStatusChange(
+          'connecting',
+          `Memulihkan room ${this.state.roomCode}...`,
+        );
+      }
       if (this.peer.disconnected && !this.peer.destroyed) {
         try {
           this.peer.reconnect();
@@ -229,7 +314,7 @@ export class SequencePeerHost {
         this.verifyTimer = null;
         if (this.destroyed || !this.state) return;
         if (!this.peer || this.peer.destroyed || this.peer.disconnected || !this.peer.open) {
-          this.bindPeerForExistingState();
+          this.bindPeerForExistingState(false);
         } else {
           this.callbacks.onStatusChange('connected', `Room ${this.state.roomCode} aktif`);
         }
@@ -237,7 +322,7 @@ export class SequencePeerHost {
     }
   }
 
-  private attachPeerListeners(peer: Peer, onInitialUnavailableId: () => boolean): void {
+  private attachPeerListeners(peer: Peer): void {
     peer.on('connection', (conn) => {
       if (this.destroyed) {
         conn.close();
@@ -256,28 +341,13 @@ export class SequencePeerHost {
     peer.on('error', (err) => {
       if (this.destroyed) return;
       const errType = (err as { type?: string }).type;
-
-      // Sebelum room terbuat, retry dengan kode room baru jika ID tabrakan
-      if (!this.state && errType === 'unavailable-id' && onInitialUnavailableId()) {
-        return;
-      }
-
-      // Setelah room aktif, JANGAN pernah reset state — selalu rebind Peer ID room yang sama
       if (this.state) {
         this.schedulePeerRebind(
           errType === 'unavailable-id'
             ? `Menunggu server melepaskan room ${this.state.roomCode}`
-            : 'Koneksi server room terputus',
+            : 'Koneksi server P2P terputus',
         );
-        return;
       }
-
-      this.callbacks.onStatusChange('error', 'Gagal membuat room.');
-      this.callbacks.onError(
-        errType === 'network' || errType === 'server-error'
-          ? 'Gagal terhubung ke server signaling PeerJS. Periksa koneksi internet Anda.'
-          : `Kesalahan jaringan Host: ${err.message || errType || 'tidak diketahui'}`,
-      );
     });
   }
 
@@ -314,30 +384,34 @@ export class SequencePeerHost {
   }
 
   private attachConnection(conn: DataConnection): void {
-    this.peers.set(conn.peer, { conn, playerId: null });
+    const link = wrapDataConnection(conn);
+    const entry: PeerEntry = { link, playerId: null, lastSeenAt: Date.now() };
+    this.peers.set(link.id, entry);
 
     conn.on('data', (raw) => {
       if (!this.state || !raw || typeof raw !== 'object') return;
-      this.handleClientMessage(conn, raw as ClientMessage);
+      entry.lastSeenAt = Date.now();
+      this.handleClientMessage(entry, raw as ClientMessage);
     });
 
     conn.on('close', () => {
-      this.handlePeerDisconnect(conn.peer);
+      this.handlePeerDisconnect(link.id);
     });
 
     conn.on('error', () => {
-      this.handlePeerDisconnect(conn.peer);
+      this.handlePeerDisconnect(link.id);
     });
   }
 
-  private handlePeerDisconnect(peerId: string): void {
-    const entry = this.peers.get(peerId);
+  private handlePeerDisconnect(linkId: string): void {
+    const entry = this.peers.get(linkId);
     if (!entry) return;
-    this.peers.delete(peerId);
+    this.peers.delete(linkId);
+    entry.link.close();
 
     if (entry.playerId && this.state) {
       const stillConnectedElsewhere = Array.from(this.peers.values()).some(
-        (p) => p.playerId === entry.playerId && p.conn.open,
+        (p) => p.playerId === entry.playerId && p.link.open,
       );
       if (!stillConnectedElsewhere) {
         this.state = markPlayerDisconnected(this.state, entry.playerId);
@@ -346,53 +420,35 @@ export class SequencePeerHost {
     }
   }
 
-  private sendToConn(conn: DataConnection, msg: HostMessage): void {
-    if (conn.open) {
-      try {
-        conn.send(msg);
-      } catch {
-        // abaikan jika kanal baru saja tertutup
-      }
-      return;
-    }
-    // Jika pesan datang tepat sebelum event 'open' selesai di sisi Host, antrekan 1 kali
-    conn.once('open', () => {
-      try {
-        conn.send(msg);
-      } catch {
-        // abaikan
-      }
-    });
+  private sendToEntry(entry: PeerEntry, msg: HostMessage): void {
+    entry.link.send(msg);
   }
 
-  private handleClientMessage(conn: DataConnection, msg: ClientMessage): void {
+  private handleClientMessage(entry: PeerEntry, msg: ClientMessage): void {
     if (!this.state) return;
     if (msg.type === 'PING') {
-      this.sendToConn(conn, { type: 'PONG' });
+      this.sendToEntry(entry, { type: 'PONG' });
       return;
     }
-
-    const entry = this.peers.get(conn.peer);
-    if (!entry) return;
 
     if (msg.type === 'JOIN_REQUEST') {
       const result = addOrReconnectPlayer(this.state, msg.playerId, msg.name);
       if (result.error) {
-        this.sendToConn(conn, { type: 'JOIN_REJECTED', reason: result.error });
-        setTimeout(() => conn.close(), 150);
+        this.sendToEntry(entry, { type: 'JOIN_REJECTED', reason: result.error });
+        setTimeout(() => entry.link.close(), 150);
         return;
       }
 
-      for (const [oldPeerId, oldEntry] of this.peers.entries()) {
-        if (oldPeerId !== conn.peer && oldEntry.playerId === msg.playerId) {
-          this.peers.delete(oldPeerId);
-          oldEntry.conn.close();
+      for (const [oldId, oldEntry] of this.peers.entries()) {
+        if (oldId !== entry.link.id && oldEntry.playerId === msg.playerId) {
+          this.peers.delete(oldId);
+          oldEntry.link.close();
         }
       }
 
       entry.playerId = msg.playerId;
       this.state = result.state;
-      this.sendToConn(conn, {
+      this.sendToEntry(entry, {
         type: 'JOIN_ACCEPTED',
         playerId: msg.playerId,
         state: sanitizeStateForPlayer(this.state, msg.playerId),
@@ -403,7 +459,7 @@ export class SequencePeerHost {
 
     const playerId = entry.playerId;
     if (!playerId) {
-      this.sendToConn(conn, {
+      this.sendToEntry(entry, {
         type: 'ACTION_ERROR',
         message: 'Anda belum terdaftar di room ini.',
       });
@@ -414,7 +470,7 @@ export class SequencePeerHost {
       case 'SELECT_TEAM': {
         const res = selectPlayerTeam(this.state, playerId, msg.team);
         if (res.error) {
-          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          this.sendToEntry(entry, { type: 'ACTION_ERROR', message: res.error });
           return;
         }
         this.state = res.state;
@@ -424,7 +480,7 @@ export class SequencePeerHost {
       case 'PLAY_CARD': {
         const res = playCard(this.state, playerId, msg.cardId, msg.row, msg.col);
         if (res.error) {
-          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          this.sendToEntry(entry, { type: 'ACTION_ERROR', message: res.error });
           return;
         }
         this.state = res.state;
@@ -434,7 +490,7 @@ export class SequencePeerHost {
       case 'EXCHANGE_DEAD_CARD': {
         const res = exchangeDeadCard(this.state, playerId, msg.cardId);
         if (res.error) {
-          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          this.sendToEntry(entry, { type: 'ACTION_ERROR', message: res.error });
           return;
         }
         this.state = res.state;
@@ -444,7 +500,7 @@ export class SequencePeerHost {
       case 'PASS_TURN': {
         const res = passTurn(this.state, playerId);
         if (res.error) {
-          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          this.sendToEntry(entry, { type: 'ACTION_ERROR', message: res.error });
           return;
         }
         this.state = res.state;
@@ -452,8 +508,7 @@ export class SequencePeerHost {
         break;
       }
       case 'LEAVE_ROOM': {
-        conn.close();
-        this.handlePeerDisconnect(conn.peer);
+        this.handlePeerDisconnect(entry.link.id);
         break;
       }
     }
@@ -465,8 +520,8 @@ export class SequencePeerHost {
     this.callbacks.onStateChange(sanitizeStateForPlayer(this.state, this.hostPlayerId));
 
     for (const entry of this.peers.values()) {
-      if (entry.playerId && entry.conn.open) {
-        this.sendToConn(entry.conn, {
+      if (entry.playerId && entry.link.open) {
+        this.sendToEntry(entry, {
           type: 'STATE_UPDATE',
           state: sanitizeStateForPlayer(this.state, entry.playerId),
         });
@@ -491,6 +546,10 @@ export class SequencePeerHost {
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
+    }
+    if (this.relaySweepTimer) {
+      clearInterval(this.relaySweepTimer);
+      this.relaySweepTimer = null;
     }
     this.clearRebindTimers();
   }
@@ -644,13 +703,13 @@ export class SequencePeerHost {
     this.clearAllTimers();
     this.detachLifecycleListeners();
     for (const entry of this.peers.values()) {
-      try {
-        entry.conn.close();
-      } catch {
-        // abaikan
-      }
+      entry.link.close();
     }
     this.peers.clear();
+    if (this.relay) {
+      this.relay.close();
+      this.relay = null;
+    }
     if (this.peer) {
       this.peer.destroy();
       this.peer = null;
@@ -664,16 +723,20 @@ export class SequencePeerHost {
     this.detachLifecycleListeners();
     for (const entry of this.peers.values()) {
       try {
-        this.sendToConn(entry.conn, {
+        this.sendToEntry(entry, {
           type: 'HOST_CLOSED',
           reason: 'Host telah keluar dan menutup room.',
         });
-        entry.conn.close();
+        entry.link.close();
       } catch {
-        // abaikan kesalahan saat menutup koneksi
+        // abaikan
       }
     }
     this.peers.clear();
+    if (this.relay) {
+      this.relay.close();
+      this.relay = null;
+    }
     if (this.peer) {
       this.peer.destroy();
       this.peer = null;

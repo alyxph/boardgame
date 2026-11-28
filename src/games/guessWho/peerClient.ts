@@ -1,5 +1,6 @@
 import Peer, { type DataConnection } from 'peerjs';
 import type { ConnectionStatus } from '../../types/game';
+import { RelayClientChannel } from '../../network/mqttRelay';
 import { PEER_CONFIG } from '../../network/roomCode';
 import { gwRoomCodeToPeerId, normalizeGWRoomCode } from './peerHost';
 import type { GWClientMessage, GWHostMessage, GWSanitizedState } from './types';
@@ -11,7 +12,8 @@ export interface GWClientCallbacks {
   onHostClosed: (reason: string, canRetry?: boolean) => void;
 }
 
-const CONNECT_TIMEOUT_MS = 20000;
+const DIRECT_P2P_FALLBACK_MS = 4500;
+const RELAY_JOIN_TIMEOUT_MS = 12000;
 const HEARTBEAT_INTERVAL_MS = 5000;
 const STALE_TIMEOUT_MS = 13000;
 const WAKE_VERIFY_TIMEOUT_MS = 4000;
@@ -20,12 +22,14 @@ const RECONNECT_DELAYS_MS = [1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 10
 export class GuessWhoPeerClient {
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
+  private relay: RelayClientChannel | null = null;
   private callbacks: GWClientCallbacks;
 
   private roomCode = '';
   private playerId = '';
   private playerName = '';
   private autoReconnectInitial = false;
+  private preferRelay = false;
 
   private destroyed = false;
   private explicitClose = false;
@@ -35,6 +39,7 @@ export class GuessWhoPeerClient {
   private lastPongAt = 0;
 
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
+  private joinRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
   private wakeVerifyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -61,6 +66,7 @@ export class GuessWhoPeerClient {
     this.playerId = playerId;
     this.playerName = playerName.trim().slice(0, 20);
     this.autoReconnectInitial = Boolean(options?.autoReconnect);
+    this.preferRelay = false;
 
     this.destroyed = false;
     this.explicitClose = false;
@@ -85,51 +91,43 @@ export class GuessWhoPeerClient {
     this.cleanupConnectionOnly();
     this.currentAttemptJoined = false;
 
+    if (this.preferRelay) {
+      this.connectViaRelay();
+      return;
+    }
+
+    this.connectDirectP2P();
+  }
+
+  private connectDirectP2P(): void {
     const hostPeerId = gwRoomCodeToPeerId(this.roomCode);
     const isRetrying = this.hasEverJoined || this.reconnectAttempt > 0;
     this.callbacks.onStatusChange(
       'connecting',
       isRetrying
         ? `Menyambung ulang ke ${this.roomCode}...`
-        : `Menghubungkan ke server P2P...`,
+        : `Menghubungkan ke ${this.roomCode}...`,
     );
-
-    let peerOpened = false;
-    let channelOpened = false;
 
     const peer = new Peer({ config: PEER_CONFIG });
     this.peer = peer;
 
+    const fallbackToRelay = (statusText: string) => {
+      if (this.destroyed || this.explicitClose || this.currentAttemptJoined) return;
+      this.cleanupConnectionOnly();
+      this.callbacks.onStatusChange('connecting', statusText);
+      this.connectViaRelay();
+    };
+
     this.connectTimer = setTimeout(() => {
-      if (!this.currentAttemptJoined && !this.destroyed && !this.explicitClose) {
-        if (this.hasEverJoined || this.autoReconnectInitial) {
-          this.scheduleReconnect(`Waktu koneksi ke ${this.roomCode} habis.`);
-        } else {
-          this.explicitClose = true;
-          this.callbacks.onStatusChange('error', 'Waktu koneksi habis.');
-          const detailReason = !peerOpened
-            ? 'Gagal terhubung ke server signaling PeerJS. Periksa koneksi internet Anda.'
-            : !channelOpened
-              ? `Room ${this.roomCode} belum merespons atau jaringan (NAT/firewall) memblokir jalur P2P. Pastikan Host aktif dan tidak terkunci.`
-              : `Host room ${this.roomCode} belum merespons permintaan masuk.`;
-          this.callbacks.onActionError(detailReason);
-          this.cleanupAll();
-        }
-      }
-    }, CONNECT_TIMEOUT_MS);
+      fallbackToRelay(`Jaringan berbeda — menyambung via Relay Online ke ${this.roomCode}...`);
+    }, DIRECT_P2P_FALLBACK_MS);
 
     peer.on('open', () => {
       if (this.destroyed || this.explicitClose) {
         peer.destroy();
         return;
       }
-      peerOpened = true;
-      this.callbacks.onStatusChange(
-        'connecting',
-        isRetrying
-          ? `Menyambung ulang jalur P2P ke ${this.roomCode}...`
-          : `Membangun jalur P2P ke ${this.roomCode}...`,
-      );
 
       const conn = peer.connect(hostPeerId, {
         reliable: true,
@@ -142,8 +140,6 @@ export class GuessWhoPeerClient {
           conn.close();
           return;
         }
-        channelOpened = true;
-        this.callbacks.onStatusChange('connecting', `Masuk ke room ${this.roomCode}...`);
         this.lastPongAt = Date.now();
         this.sendRaw({
           type: 'JOIN_REQUEST',
@@ -156,64 +152,130 @@ export class GuessWhoPeerClient {
         if (this.destroyed || !raw || typeof raw !== 'object') return;
         this.lastPongAt = Date.now();
         this.clearWakeVerifyTimer();
-        this.handleHostMessage(raw as GWHostMessage);
+        this.handleHostMessage(raw as GWHostMessage, false);
       });
 
       conn.on('close', () => {
-        this.clearConnectTimer();
+        this.clearConnectTimers();
         this.stopHeartbeat();
         if (this.destroyed || this.explicitClose) return;
 
-        if (this.hasEverJoined || this.autoReconnectInitial) {
-          this.scheduleReconnect('Koneksi ke Host terputus.');
+        if (!this.currentAttemptJoined) {
+          fallbackToRelay(`Menyambung via Relay Online ke ${this.roomCode}...`);
         } else {
-          this.explicitClose = true;
-          this.callbacks.onStatusChange('error', 'Gagal bergabung.');
-          this.callbacks.onActionError(`Gagal bergabung ke room ${this.roomCode}.`);
-          this.cleanupAll();
+          this.scheduleReconnect('Koneksi ke Host terputus.');
         }
       });
 
       conn.on('error', () => {
-        this.clearConnectTimer();
+        this.clearConnectTimers();
         this.stopHeartbeat();
         if (this.destroyed || this.explicitClose) return;
 
-        if (this.hasEverJoined || this.autoReconnectInitial) {
-          this.scheduleReconnect('Koneksi P2P terputus.');
+        if (!this.currentAttemptJoined) {
+          fallbackToRelay(`Menyambung via Relay Online ke ${this.roomCode}...`);
         } else {
-          this.explicitClose = true;
-          this.callbacks.onStatusChange('error', 'Kesalahan koneksi P2P.');
-          this.callbacks.onActionError(`Gagal terhubung ke room ${this.roomCode}.`);
-          this.cleanupAll();
+          this.scheduleReconnect('Koneksi P2P terputus.');
         }
       });
     });
 
-    peer.on('error', (err) => {
-      this.clearConnectTimer();
-      this.stopHeartbeat();
+    peer.on('error', () => {
       if (this.destroyed || this.explicitClose) return;
-
-      const errType = (err as { type?: string }).type;
-      if (this.hasEverJoined || this.autoReconnectInitial) {
-        this.scheduleReconnect(
-          errType === 'peer-unavailable'
-            ? `Menunggu Host ${this.roomCode} kembali aktif...`
-            : 'Koneksi jaringan terputus.',
-        );
-        return;
+      if (!this.currentAttemptJoined) {
+        fallbackToRelay(`Menyambung via Relay Online ke ${this.roomCode}...`);
+      } else {
+        this.scheduleReconnect('Koneksi jaringan terputus.');
       }
-
-      this.explicitClose = true;
-      this.callbacks.onStatusChange('error', 'Gagal terhubung.');
-      this.callbacks.onActionError(
-        errType === 'peer-unavailable'
-          ? `Room ${this.roomCode} tidak ditemukan.`
-          : `Kesalahan koneksi: ${err.message || errType || 'tidak diketahui'}`,
-      );
-      this.cleanupAll();
     });
+  }
+
+  private connectViaRelay(): void {
+    if (this.destroyed || this.explicitClose) return;
+    this.cleanupConnectionOnly();
+    this.currentAttemptJoined = false;
+
+    const isRetrying = this.hasEverJoined || this.reconnectAttempt > 0;
+    this.callbacks.onStatusChange(
+      'connecting',
+      isRetrying
+        ? `Menyambung ulang via Relay Online (${this.roomCode})...`
+        : `Menghubungkan via Relay Online ke ${this.roomCode}...`,
+    );
+
+    this.connectTimer = setTimeout(() => {
+      if (!this.currentAttemptJoined && !this.destroyed && !this.explicitClose) {
+        if (this.hasEverJoined || this.autoReconnectInitial) {
+          this.scheduleReconnect(`Host ${this.roomCode} belum merespons.`);
+        } else {
+          this.explicitClose = true;
+          this.callbacks.onStatusChange('error', 'Waktu koneksi habis.');
+          this.callbacks.onActionError(
+            `Tidak dapat terhubung ke room ${this.roomCode}. Pastikan kode benar dan Host masih aktif.`,
+          );
+          this.cleanupAll();
+        }
+      }
+    }, RELAY_JOIN_TIMEOUT_MS);
+
+    const relay = new RelayClientChannel('guesswho', this.roomCode, {
+      onOpen: () => {
+        if (this.destroyed || this.explicitClose) {
+          relay.close();
+          return;
+        }
+        this.lastPongAt = Date.now();
+        const req: GWClientMessage = {
+          type: 'JOIN_REQUEST',
+          playerId: this.playerId,
+          name: this.playerName,
+        };
+        this.sendRaw(req);
+
+        this.joinRetryTimer = setTimeout(() => {
+          if (!this.currentAttemptJoined && !this.destroyed && !this.explicitClose) {
+            this.sendRaw(req);
+          }
+        }, 2500);
+      },
+      onMessage: (raw) => {
+        if (this.destroyed || !raw || typeof raw !== 'object') return;
+        this.lastPongAt = Date.now();
+        this.clearWakeVerifyTimer();
+        this.handleHostMessage(raw as GWHostMessage, true);
+      },
+      onClose: () => {
+        this.clearConnectTimers();
+        this.stopHeartbeat();
+        if (this.destroyed || this.explicitClose) return;
+
+        if (this.hasEverJoined || this.autoReconnectInitial) {
+          this.scheduleReconnect('Koneksi Relay terputus.');
+        } else {
+          this.explicitClose = true;
+          this.callbacks.onStatusChange('error', 'Koneksi terputus.');
+          this.callbacks.onActionError(`Gagal bergabung ke room ${this.roomCode}.`);
+          this.cleanupAll();
+        }
+      },
+      onError: (reason) => {
+        this.clearConnectTimers();
+        this.stopHeartbeat();
+        if (this.destroyed || this.explicitClose) return;
+
+        if (this.hasEverJoined || this.autoReconnectInitial) {
+          this.scheduleReconnect(reason);
+        } else {
+          this.explicitClose = true;
+          this.callbacks.onStatusChange('error', 'Gagal terhubung.');
+          this.callbacks.onActionError(
+            `${reason} Periksa koneksi internet Anda dan pastikan Host aktif.`,
+          );
+          this.cleanupAll();
+        }
+      },
+    });
+    this.relay = relay;
   }
 
   private scheduleReconnect(reason: string): void {
@@ -245,12 +307,16 @@ export class GuessWhoPeerClient {
     }, delay);
   }
 
+  private hasActiveTransport(): boolean {
+    return Boolean(this.conn?.open || this.relay?.open);
+  }
+
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.lastPongAt = Date.now();
     this.heartbeatInterval = setInterval(() => {
       if (this.destroyed || this.explicitClose) return;
-      if (!this.conn || !this.conn.open) {
+      if (!this.hasActiveTransport()) {
         this.scheduleReconnect('Koneksi terputus.');
         return;
       }
@@ -274,7 +340,7 @@ export class GuessWhoPeerClient {
     if (this.destroyed || this.explicitClose || !this.roomCode) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
-    if (this.reconnectTimer || !this.conn || !this.conn.open) {
+    if (this.reconnectTimer || !this.hasActiveTransport()) {
       this.reconnectNow();
       return;
     }
@@ -314,10 +380,14 @@ export class GuessWhoPeerClient {
     }
   }
 
-  private clearConnectTimer(): void {
+  private clearConnectTimers(): void {
     if (this.connectTimer) {
       clearTimeout(this.connectTimer);
       this.connectTimer = null;
+    }
+    if (this.joinRetryTimer) {
+      clearTimeout(this.joinRetryTimer);
+      this.joinRetryTimer = null;
     }
   }
 
@@ -335,22 +405,30 @@ export class GuessWhoPeerClient {
     }
   }
 
-  private handleHostMessage(msg: GWHostMessage): void {
+  private handleHostMessage(msg: GWHostMessage, viaRelay: boolean): void {
     switch (msg.type) {
       case 'PONG':
         break;
       case 'JOIN_ACCEPTED':
-        this.clearConnectTimer();
+        this.clearConnectTimers();
         this.clearReconnectTimer();
         this.currentAttemptJoined = true;
         this.hasEverJoined = true;
         this.reconnectAttempt = 0;
+        if (viaRelay) {
+          this.preferRelay = true;
+        }
         this.startHeartbeat();
-        this.callbacks.onStatusChange('connected', `Terhubung ke ${msg.state.roomCode}`);
+        this.callbacks.onStatusChange(
+          'connected',
+          viaRelay
+            ? `Terhubung ke ${msg.state.roomCode} (Relay)`
+            : `Terhubung ke ${msg.state.roomCode}`,
+        );
         this.callbacks.onStateChange(msg.state);
         break;
       case 'JOIN_REJECTED':
-        this.clearConnectTimer();
+        this.clearConnectTimers();
         this.explicitClose = true;
         this.callbacks.onStatusChange('error', msg.reason);
         this.callbacks.onActionError(msg.reason);
@@ -363,7 +441,7 @@ export class GuessWhoPeerClient {
         this.callbacks.onActionError(msg.message);
         break;
       case 'HOST_CLOSED':
-        this.clearConnectTimer();
+        this.clearConnectTimers();
         this.explicitClose = true;
         this.callbacks.onStatusChange('disconnected', msg.reason);
         this.callbacks.onHostClosed(msg.reason, false);
@@ -373,6 +451,9 @@ export class GuessWhoPeerClient {
   }
 
   private sendRaw(msg: GWClientMessage): boolean {
+    if (this.relay && this.relay.open) {
+      return this.relay.send(msg);
+    }
     if (this.conn && this.conn.open) {
       try {
         this.conn.send(msg);
@@ -433,8 +514,12 @@ export class GuessWhoPeerClient {
   }
 
   private cleanupConnectionOnly(): void {
-    this.clearConnectTimer();
+    this.clearConnectTimers();
     this.stopHeartbeat();
+    if (this.relay) {
+      this.relay.close();
+      this.relay = null;
+    }
     if (this.conn) {
       try {
         this.conn.close();
