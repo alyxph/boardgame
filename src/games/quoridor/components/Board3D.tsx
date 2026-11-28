@@ -111,13 +111,13 @@ export function Board3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#F4F6FA');
 
-    const initW = Math.max(container.clientWidth, 300);
-    const initH = Math.max(container.clientHeight, 300);
-    const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 100);
+    const initW = Math.max(Math.round(container.clientWidth), 300);
+    const initH = Math.max(Math.round(container.clientHeight), 300);
+    const camera = new THREE.PerspectiveCamera(40, initW / initH, 1, 55);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(initW, initH);
+    renderer.setSize(initW, initH, false);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
@@ -143,7 +143,8 @@ export function Board3D({
     dirLight.shadow.camera.right = 7.5;
     dirLight.shadow.camera.top = 7.5;
     dirLight.shadow.camera.bottom = -7.5;
-    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.bias = -0.0004;
+    dirLight.shadow.normalBias = 0.025;
     scene.add(dirLight);
 
     // Alas papan biru gelap #183B56 + dasar parit
@@ -233,9 +234,14 @@ export function Board3D({
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.85,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     const legalRingGroup = new THREE.Group();
     scene.add(legalRingGroup);
+    const legalRingPool: THREE.Mesh[] = [];
 
     // Ghost pawn hover saat mode gerak
     const ghostPawnGroup = new THREE.Group();
@@ -244,6 +250,7 @@ export function Board3D({
       transparent: true,
       opacity: 0.45,
       roughness: 0.4,
+      depthWrite: false,
     });
     const pawnBodyGeo = new THREE.CylinderGeometry(0.15, 0.27, 0.42, 24);
     const pawnCollarGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.05, 24);
@@ -265,14 +272,17 @@ export function Board3D({
       transparent: true,
       opacity: 0.65,
       roughness: 0.4,
+      depthWrite: false,
     });
     const ghostInvalidMat = new THREE.MeshStandardMaterial({
       color: '#DC2626',
       transparent: true,
       opacity: 0.6,
       roughness: 0.4,
+      depthWrite: false,
     });
     const ghostWallMesh = new THREE.Mesh(wallHGeo, ghostValidMat);
+    ghostWallMesh.scale.set(1.005, 1.005, 1.005);
     ghostWallMesh.visible = false;
     scene.add(ghostWallMesh);
 
@@ -305,10 +315,13 @@ export function Board3D({
 
     let lastHoveredTile: QuoridorCoord | null = null;
     let lastHoveredWall: { r: number; c: number } | null = null;
+    let isInitialSync = true;
+    let prevTurnKey = '';
 
     const rebuildFinishStrips = (currentState: QuoridorState) => {
       while (finishGroup.children.length > 0) {
-        const child = finishGroup.children.pop() as THREE.Mesh;
+        const child = finishGroup.children[0] as THREE.Mesh;
+        finishGroup.remove(child);
         child.geometry.dispose();
         (child.material as THREE.Material).dispose();
       }
@@ -344,6 +357,12 @@ export function Board3D({
       } = propsRef.current;
 
       const now = performance.now();
+      const turnKey = `${curState.turnNumber}:${curState.currentTurnIndex}:${curMode}`;
+      if (turnKey !== prevTurnKey) {
+        prevTurnKey = turnKey;
+        lastHoveredTile = null;
+        lastHoveredWall = null;
+      }
 
       // Sinkronisasi finish strips jika jumlah pemain berubah
       if (finishGroup.children.length !== curState.players.length) {
@@ -422,6 +441,7 @@ export function Board3D({
         }
       }
 
+      const restWallY = WALL_BASE_Y + WALL_HEIGHT / 2;
       for (const w of curState.walls) {
         if (!wallMap.has(w.id)) {
           const { x, z } = wallToWorld(w.r, w.c);
@@ -429,338 +449,411 @@ export function Board3D({
             w.orientation === 'H' ? wallHGeo : wallVGeo,
             placedWallMat,
           );
-          mesh.position.set(x, WALL_BASE_Y + WALL_HEIGHT / 2 + 1.15, z);
+          mesh.position.set(x, isInitialSync ? restWallY : restWallY + 1.15, z);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           wallGroup.add(mesh);
-          wallMap.set(w.id, { mesh, dropStart: now, dropping: true });
+          wallMap.set(w.id, {
+            mesh,
+            dropStart: now,
+            dropping: !isInitialSync,
+          });
         }
       }
 
-      // Cincin petak legal
-      while (legalRingGroup.children.length > 0) {
-        legalRingGroup.children.pop();
-      }
+      // Cincin petak legal (menggunakan pool tetap tanpa pop children)
       if (curTurn && curState.phase === 'playing' && curMode === 'move') {
         const myP = curState.players.find((p) => p.id === curMyId);
         legalRingMat.color.set(
           myP ? QUORIDOR_COLOR_META[myP.color].hex : '#1D74F5',
         );
-        for (const m of curMoves) {
-          const { x, z } = cellToWorld(m.r, m.c);
-          const ring = new THREE.Mesh(legalRingGeo, legalRingMat);
-          ring.rotation.x = -Math.PI / 2;
-          ring.position.set(x, TILE_HEIGHT - 0.032, z);
-          legalRingGroup.add(ring);
+          while (legalRingPool.length < curMoves.length) {
+            const ring = new THREE.Mesh(legalRingGeo, legalRingMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.visible = false;
+            legalRingGroup.add(ring);
+            legalRingPool.push(ring);
+          }
+          for (let i = 0; i < legalRingPool.length; i++) {
+            const ring = legalRingPool[i];
+            if (i < curMoves.length) {
+              const { x, z } = cellToWorld(curMoves[i].r, curMoves[i].c);
+              ring.position.set(x, 0.116, z);
+              ring.visible = true;
+            } else {
+              ring.visible = false;
+            }
+          }
+        } else {
+          for (const ring of legalRingPool) {
+            ring.visible = false;
+          }
         }
-      }
 
-      // Preview ghost pawn
-      if (
-        curTurn &&
-        curState.phase === 'playing' &&
-        curMode === 'move' &&
-        lastHoveredTile &&
-        curMoves.some((m) => m.r === lastHoveredTile?.r && m.c === lastHoveredTile?.c)
-      ) {
-        const { x, z } = cellToWorld(lastHoveredTile.r, lastHoveredTile.c);
-        ghostPawnGroup.position.set(x, 0.1, z);
-        ghostPawnGroup.visible = true;
-      } else {
-        ghostPawnGroup.visible = false;
-      }
+        // Preview ghost pawn
+        if (
+          curTurn &&
+          curState.phase === 'playing' &&
+          curMode === 'move' &&
+          lastHoveredTile &&
+          curMoves.some((m) => m.r === lastHoveredTile?.r && m.c === lastHoveredTile?.c)
+        ) {
+          const { x, z } = cellToWorld(lastHoveredTile.r, lastHoveredTile.c);
+          ghostPawnGroup.position.set(x, 0.1, z);
+          ghostPawnGroup.visible = true;
+        } else {
+          ghostPawnGroup.visible = false;
+        }
 
-      // Preview ghost wall (prioritaskan pendingWall, lalu hover)
-      const previewWall =
-        curTurn && curState.phase === 'playing' && curMode !== 'move'
-          ? curPending ??
+        // Preview ghost wall (prioritaskan pendingWall, lalu hover)
+        const previewWall =
+          curTurn && curState.phase === 'playing' && curMode !== 'move'
+            ? curPending ??
             (lastHoveredWall
               ? {
-                  r: lastHoveredWall.r,
-                  c: lastHoveredWall.c,
-                  orientation: curMode,
-                  valid: validateWallPlacement(
-                    curState,
-                    curMyId,
-                    lastHoveredWall.r,
-                    lastHoveredWall.c,
-                    curMode,
-                  ).ok,
-                }
+                r: lastHoveredWall.r,
+                c: lastHoveredWall.c,
+                orientation: curMode,
+                valid: validateWallPlacement(
+                  curState,
+                  curMyId,
+                  lastHoveredWall.r,
+                  lastHoveredWall.c,
+                  curMode,
+                ).ok,
+              }
               : null)
-          : null;
+            : null;
 
-      if (previewWall) {
-        const { x, z } = wallToWorld(previewWall.r, previewWall.c);
-        ghostWallMesh.geometry =
-          previewWall.orientation === 'H' ? wallHGeo : wallVGeo;
-        ghostWallMesh.material = previewWall.valid ? ghostValidMat : ghostInvalidMat;
-        ghostWallMesh.position.set(x, WALL_BASE_Y + WALL_HEIGHT / 2, z);
-        ghostWallMesh.visible = true;
-      } else {
-        ghostWallMesh.visible = false;
-      }
-    };
-
-    syncVisualsRef.current = syncVisuals;
-    syncVisuals();
-
-    // State kamera 2.5D low-angle + lerp halus ke Tampak Atas + drag orbit ringan
-    let currentPitch = (33 * Math.PI) / 180;
-    let currentYaw = 0;
-    let dragYaw = 0;
-    let dragPitch = 0;
-    let pointerDownPos: { x: number; y: number } | null = null;
-    let lastDragPos: { x: number; y: number } | null = null;
-    let didDrag = false;
-
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-
-    const updateNdcFromClient = (clientX: number, clientY: number) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    };
-
-    const pickTarget = (clientX: number, clientY: number) => {
-      updateNdcFromClient(clientX, clientY);
-      raycaster.setFromCamera(pointerNdc, camera);
-
-      const { actionMode: mode } = propsRef.current;
-      if (mode === 'move') {
-        const hits = raycaster.intersectObjects(tileHitMeshes, false);
-        if (hits.length > 0) {
-          const { r, c } = hits[0].object.userData as { r: number; c: number };
-          return { kind: 'tile' as const, r, c };
+        if (previewWall) {
+          const { x, z } = wallToWorld(previewWall.r, previewWall.c);
+          ghostWallMesh.geometry =
+            previewWall.orientation === 'H' ? wallHGeo : wallVGeo;
+          ghostWallMesh.material = previewWall.valid ? ghostValidMat : ghostInvalidMat;
+          ghostWallMesh.position.set(x, WALL_BASE_Y + WALL_HEIGHT / 2, z);
+          ghostWallMesh.visible = true;
+        } else {
+          ghostWallMesh.visible = false;
         }
-      } else {
-        const hits = raycaster.intersectObjects(wallHitMeshes, false);
-        if (hits.length > 0) {
-          const { r, c } = hits[0].object.userData as { r: number; c: number };
-          return { kind: 'wall' as const, r, c };
+
+        isInitialSync = false;
+      };
+
+      syncVisualsRef.current = syncVisuals;
+      syncVisuals();
+
+      // State kamera 2.5D low-angle + lerp halus ke Tampak Atas + drag orbit ringan
+      const initMySeat =
+        propsRef.current.state.players.find(
+          (p) => p.id === propsRef.current.myPlayerId,
+        )?.seatIndex ?? 0;
+      let currentPitch =
+        propsRef.current.cameraPreset === 'top'
+          ? (82 * Math.PI) / 180
+          : (33 * Math.PI) / 180;
+      let currentYaw = getBaseAzimuthForSeat(
+        propsRef.current.state.maxPlayers,
+        initMySeat,
+      );
+      let dragYaw = 0;
+      let dragPitch = 0;
+      let pointerDownPos: { x: number; y: number } | null = null;
+      let lastDragPos: { x: number; y: number } | null = null;
+      let didDrag = false;
+
+      const initRadius =
+        camera.aspect < 1 ? 12.6 / Math.max(camera.aspect, 0.56) : 14.2;
+      camera.position.set(
+        initRadius * Math.cos(currentPitch) * Math.sin(currentYaw),
+        initRadius * Math.sin(currentPitch),
+        initRadius * Math.cos(currentPitch) * Math.cos(currentYaw),
+      );
+      camera.lookAt(0, 0.1, 0);
+      renderer.render(scene, camera);
+
+      const raycaster = new THREE.Raycaster();
+      const pointerNdc = new THREE.Vector2();
+
+      const updateNdcFromClient = (clientX: number, clientY: number) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      };
+
+      const pickTarget = (clientX: number, clientY: number) => {
+        updateNdcFromClient(clientX, clientY);
+        raycaster.setFromCamera(pointerNdc, camera);
+
+        const { actionMode: mode } = propsRef.current;
+        if (mode === 'move') {
+          const hits = raycaster.intersectObjects(tileHitMeshes, false);
+          if (hits.length > 0) {
+            const { r, c } = hits[0].object.userData as { r: number; c: number };
+            return { kind: 'tile' as const, r, c };
+          }
+        } else {
+          const hits = raycaster.intersectObjects(wallHitMeshes, false);
+          if (hits.length > 0) {
+            const { r, c } = hits[0].object.userData as { r: number; c: number };
+            return { kind: 'wall' as const, r, c };
+          }
         }
-      }
-      return null;
-    };
+        return null;
+      };
 
-    const handlePointerDown = (e: PointerEvent) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-      lastDragPos = { x: e.clientX, y: e.clientY };
-      didDrag = false;
-    };
+      const handlePointerDown = (e: PointerEvent) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+        lastDragPos = { x: e.clientX, y: e.clientY };
+        didDrag = false;
+      };
 
-    const handlePointerMove = (e: PointerEvent) => {
-      if (pointerDownPos && lastDragPos) {
-        const totalDx = e.clientX - pointerDownPos.x;
-        const totalDy = e.clientY - pointerDownPos.y;
-        if (Math.hypot(totalDx, totalDy) > 6) {
-          didDrag = true;
-          const dx = e.clientX - lastDragPos.x;
-          const dy = e.clientY - lastDragPos.y;
-          dragYaw = THREE.MathUtils.clamp(dragYaw - dx * 0.0055, -0.95, 0.95);
-          dragPitch = THREE.MathUtils.clamp(dragPitch + dy * 0.0045, -0.22, 0.85);
-          lastDragPos = { x: e.clientX, y: e.clientY };
+      const handlePointerMove = (e: PointerEvent) => {
+        if (pointerDownPos && lastDragPos) {
+          const totalDx = e.clientX - pointerDownPos.x;
+          const totalDy = e.clientY - pointerDownPos.y;
+          if (Math.hypot(totalDx, totalDy) > 6) {
+            didDrag = true;
+            const dx = e.clientX - lastDragPos.x;
+            const dy = e.clientY - lastDragPos.y;
+            dragYaw = THREE.MathUtils.clamp(dragYaw - dx * 0.0055, -0.95, 0.95);
+            dragPitch = THREE.MathUtils.clamp(dragPitch + dy * 0.0045, -0.22, 0.85);
+            lastDragPos = { x: e.clientX, y: e.clientY };
+            return;
+          }
+        }
+
+        if (e.pointerType === 'touch') return;
+
+        const picked = pickTarget(e.clientX, e.clientY);
+        if (!picked) {
+          if (lastHoveredTile || lastHoveredWall) {
+            lastHoveredTile = null;
+            lastHoveredWall = null;
+            syncVisuals();
+          }
           return;
         }
-      }
 
-      const picked = pickTarget(e.clientX, e.clientY);
-      if (!picked) {
+        if (picked.kind === 'tile') {
+          lastHoveredWall = null;
+          if (!lastHoveredTile || lastHoveredTile.r !== picked.r || lastHoveredTile.c !== picked.c) {
+            lastHoveredTile = { r: picked.r, c: picked.c };
+            syncVisuals();
+          }
+        } else {
+          lastHoveredTile = null;
+          if (!lastHoveredWall || lastHoveredWall.r !== picked.r || lastHoveredWall.c !== picked.c) {
+            lastHoveredWall = { r: picked.r, c: picked.c };
+            syncVisuals();
+          }
+        }
+      };
+
+      const handlePointerUp = (e: PointerEvent) => {
+        const wasDrag = didDrag;
+        pointerDownPos = null;
+        lastDragPos = null;
+        didDrag = false;
+        if (wasDrag) return;
+
+        const {
+          state: curState,
+          myPlayerId: curMyId,
+          isMyTurn: curTurn,
+          actionMode: curMode,
+          legalMoves: curMoves,
+          pendingWall: curPending,
+          onMovePawn: moveCb,
+          onSelectWallSlot: wallCb,
+        } = propsRef.current;
+
+        if (!curTurn || curState.phase !== 'playing') return;
+
+        const picked = pickTarget(e.clientX, e.clientY);
+        if (!picked) return;
+
+        if (picked.kind === 'tile' && curMode === 'move') {
+          if (curMoves.some((m) => m.r === picked.r && m.c === picked.c)) {
+            lastHoveredTile = null;
+            lastHoveredWall = null;
+            ghostPawnGroup.visible = false;
+            ghostWallMesh.visible = false;
+            moveCb({ r: picked.r, c: picked.c });
+          }
+        } else if (picked.kind === 'wall' && curMode !== 'move') {
+          const valid = validateWallPlacement(
+            curState,
+            curMyId,
+            picked.r,
+            picked.c,
+            curMode,
+          ).ok;
+          const isTouchOrRepeat =
+            e.pointerType === 'touch'
+              ? Boolean(
+                curPending &&
+                curPending.r === picked.r &&
+                curPending.c === picked.c &&
+                curPending.orientation === curMode,
+              )
+              : true;
+
+          if (isTouchOrRepeat) {
+            lastHoveredTile = null;
+            lastHoveredWall = null;
+            ghostPawnGroup.visible = false;
+            ghostWallMesh.visible = false;
+          }
+
+          wallCb(
+            { r: picked.r, c: picked.c, orientation: curMode, valid },
+            isTouchOrRepeat,
+          );
+        }
+      };
+
+      const handlePointerCancelOrLeave = () => {
+        pointerDownPos = null;
+        lastDragPos = null;
+        didDrag = false;
         if (lastHoveredTile || lastHoveredWall) {
           lastHoveredTile = null;
           lastHoveredWall = null;
           syncVisuals();
         }
-        return;
-      }
+      };
 
-      if (picked.kind === 'tile') {
-        lastHoveredWall = null;
-        if (!lastHoveredTile || lastHoveredTile.r !== picked.r || lastHoveredTile.c !== picked.c) {
-          lastHoveredTile = { r: picked.r, c: picked.c };
-          syncVisuals();
-        }
-      } else {
-        lastHoveredTile = null;
-        if (!lastHoveredWall || lastHoveredWall.r !== picked.r || lastHoveredWall.c !== picked.c) {
-          lastHoveredWall = { r: picked.r, c: picked.c };
-          syncVisuals();
-        }
-      }
-    };
+      const handleContextMenu = (e: MouseEvent) => e.preventDefault();
 
-    const handlePointerUp = (e: PointerEvent) => {
-      const wasDrag = didDrag;
-      pointerDownPos = null;
-      lastDragPos = null;
-      didDrag = false;
-      if (wasDrag) return;
+      const domEl = renderer.domElement;
+      domEl.addEventListener('pointerdown', handlePointerDown);
+      domEl.addEventListener('pointermove', handlePointerMove);
+      domEl.addEventListener('pointerup', handlePointerUp);
+      domEl.addEventListener('pointercancel', handlePointerCancelOrLeave);
+      domEl.addEventListener('pointerleave', handlePointerCancelOrLeave);
+      domEl.addEventListener('contextmenu', handleContextMenu);
 
-      const {
-        state: curState,
-        myPlayerId: curMyId,
-        isMyTurn: curTurn,
-        actionMode: curMode,
-        legalMoves: curMoves,
-        pendingWall: curPending,
-        onMovePawn: moveCb,
-        onSelectWallSlot: wallCb,
-      } = propsRef.current;
+      let lastW = initW;
+      let lastH = initH;
+      const resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const w = Math.max(Math.round(entry.contentRect.width), 200);
+        const h = Math.max(Math.round(entry.contentRect.height), 200);
+        if (w === lastW && h === lastH) return;
+        lastW = w;
+        lastH = h;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+        renderer.render(scene, camera);
+      });
+      resizeObserver.observe(container);
 
-      if (!curTurn || curState.phase !== 'playing') return;
+      let rafId = 0;
+      let prevTime = performance.now();
 
-      const picked = pickTarget(e.clientX, e.clientY);
-      if (!picked) return;
+      const animate = (now: number) => {
+        rafId = requestAnimationFrame(animate);
+        const dt = Math.min((now - prevTime) / 1000, 0.1);
+        prevTime = now;
 
-      if (picked.kind === 'tile' && curMode === 'move') {
-        if (curMoves.some((m) => m.r === picked.r && m.c === picked.c)) {
-          moveCb({ r: picked.r, c: picked.c });
-        }
-      } else if (picked.kind === 'wall' && curMode !== 'move') {
-        const valid = validateWallPlacement(
-          curState,
-          curMyId,
-          picked.r,
-          picked.c,
-          curMode,
-        ).ok;
-        const isTouchOrRepeat =
-          e.pointerType === 'touch'
-            ? Boolean(
-                curPending &&
-                  curPending.r === picked.r &&
-                  curPending.c === picked.c &&
-                  curPending.orientation === curMode,
-              )
-            : true;
+        const {
+          state: curState,
+          myPlayerId: curMyId,
+          cameraPreset: preset,
+        } = propsRef.current;
 
-        wallCb(
-          { r: picked.r, c: picked.c, orientation: curMode, valid },
-          isTouchOrRepeat,
+        const mySeat = curState.players.find((p) => p.id === curMyId)?.seatIndex ?? 0;
+        const baseYaw = getBaseAzimuthForSeat(curState.maxPlayers, mySeat);
+        const basePitch =
+          preset === 'top' ? (82 * Math.PI) / 180 : (33 * Math.PI) / 180;
+
+        const targetYaw = baseYaw + dragYaw;
+        const targetPitch = THREE.MathUtils.clamp(
+          basePitch + (preset === 'top' ? 0 : dragPitch),
+          (22 * Math.PI) / 180,
+          (85 * Math.PI) / 180,
         );
-      }
-    };
 
-    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+        const camAlpha = 1 - Math.exp(-8 * dt);
+        // Shortest angular interpolation untuk yaw
+        let yawDelta = targetYaw - currentYaw;
+        while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+        while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+        currentYaw += yawDelta * camAlpha;
+        currentPitch += (targetPitch - currentPitch) * camAlpha;
 
-    const domEl = renderer.domElement;
-    domEl.addEventListener('pointerdown', handlePointerDown);
-    domEl.addEventListener('pointermove', handlePointerMove);
-    domEl.addEventListener('pointerup', handlePointerUp);
-    domEl.addEventListener('contextmenu', handleContextMenu);
+        const radius = camera.aspect < 1 ? 12.6 / Math.max(camera.aspect, 0.56) : 14.2;
+        camera.position.set(
+          radius * Math.cos(currentPitch) * Math.sin(currentYaw),
+          radius * Math.sin(currentPitch),
+          radius * Math.cos(currentPitch) * Math.cos(currentYaw),
+        );
+        camera.lookAt(0, 0.1, 0);
 
-    const resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const w = Math.max(entry.contentRect.width, 200);
-      const h = Math.max(entry.contentRect.height, 200);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    resizeObserver.observe(container);
-
-    let rafId = 0;
-    let prevTime = performance.now();
-
-    const animate = (now: number) => {
-      rafId = requestAnimationFrame(animate);
-      const dt = Math.min((now - prevTime) / 1000, 0.1);
-      prevTime = now;
-
-      const {
-        state: curState,
-        myPlayerId: curMyId,
-        cameraPreset: preset,
-      } = propsRef.current;
-
-      const mySeat = curState.players.find((p) => p.id === curMyId)?.seatIndex ?? 0;
-      const baseYaw = getBaseAzimuthForSeat(curState.maxPlayers, mySeat);
-      const basePitch =
-        preset === 'top' ? (82 * Math.PI) / 180 : (33 * Math.PI) / 180;
-
-      const targetYaw = baseYaw + dragYaw;
-      const targetPitch = THREE.MathUtils.clamp(
-        basePitch + (preset === 'top' ? 0 : dragPitch),
-        (22 * Math.PI) / 180,
-        (85 * Math.PI) / 180,
-      );
-
-      const camAlpha = 1 - Math.exp(-8 * dt);
-      // Shortest angular interpolation untuk yaw
-      let yawDelta = targetYaw - currentYaw;
-      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
-      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
-      currentYaw += yawDelta * camAlpha;
-      currentPitch += (targetPitch - currentPitch) * camAlpha;
-
-      const radius = camera.aspect < 1 ? 12.6 / Math.max(camera.aspect, 0.56) : 14.2;
-      camera.position.set(
-        radius * Math.cos(currentPitch) * Math.sin(currentYaw),
-        radius * Math.sin(currentPitch),
-        radius * Math.cos(currentPitch) * Math.cos(currentYaw),
-      );
-      camera.lookAt(0, 0.1, 0);
-
-      // Animasi lompatan bidak (arc lerp)
-      for (const entry of pawnMap.values()) {
-        if (!entry.animating) continue;
-        const t = Math.min(1, (now - entry.animStart) / 280);
-        const eased = 1 - Math.pow(1 - t, 3);
-        const nx = THREE.MathUtils.lerp(entry.fromX, entry.targetX, eased);
-        const nz = THREE.MathUtils.lerp(entry.fromZ, entry.targetZ, eased);
-        const hopY = Math.sin(t * Math.PI) * 0.55;
-        entry.group.position.set(nx, 0.1 + hopY, nz);
-        if (t >= 1) {
-          entry.animating = false;
-          entry.group.position.set(entry.targetX, 0.1, entry.targetZ);
-        }
-      }
-
-      // Animasi drop-in tembok
-      for (const entry of wallMap.values()) {
-        if (!entry.dropping) continue;
-        const t = Math.min(1, (now - entry.dropStart) / 260);
-        const eased = 1 - Math.pow(1 - t, 3);
-        const restY = WALL_BASE_Y + WALL_HEIGHT / 2;
-        entry.mesh.position.y = THREE.MathUtils.lerp(restY + 1.15, restY, eased);
-        if (t >= 1) {
-          entry.dropping = false;
-          entry.mesh.position.y = restY;
-        }
-      }
-
-      renderer.render(scene, camera);
-    };
-
-    rafId = requestAnimationFrame(animate);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      domEl.removeEventListener('pointerdown', handlePointerDown);
-      domEl.removeEventListener('pointermove', handlePointerMove);
-      domEl.removeEventListener('pointerup', handlePointerUp);
-      domEl.removeEventListener('contextmenu', handleContextMenu);
-
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            for (const m of obj.material) m.dispose();
-          } else {
-            obj.material.dispose();
+        // Animasi lompatan bidak (arc lerp)
+        for (const entry of pawnMap.values()) {
+          if (!entry.animating) continue;
+          if (now < entry.animStart) entry.animStart = now;
+          const t = Math.max(0, Math.min(1, (now - entry.animStart) / 280));
+          const eased = 1 - Math.pow(1 - t, 3);
+          const nx = THREE.MathUtils.lerp(entry.fromX, entry.targetX, eased);
+          const nz = THREE.MathUtils.lerp(entry.fromZ, entry.targetZ, eased);
+          const hopY = Math.sin(t * Math.PI) * 0.55;
+          entry.group.position.set(nx, 0.1 + hopY, nz);
+          if (t >= 1) {
+            entry.animating = false;
+            entry.group.position.set(entry.targetX, 0.1, entry.targetZ);
           }
         }
-      });
 
-      renderer.dispose();
-      if (domEl.parentElement === container) {
-        container.removeChild(domEl);
-      }
-    };
-  }, []);
+        // Animasi drop-in tembok
+        for (const entry of wallMap.values()) {
+          if (!entry.dropping) continue;
+          if (now < entry.dropStart) entry.dropStart = now;
+          const t = Math.max(0, Math.min(1, (now - entry.dropStart) / 260));
+          const eased = 1 - Math.pow(1 - t, 3);
+          const restY = WALL_BASE_Y + WALL_HEIGHT / 2;
+          entry.mesh.position.y = THREE.MathUtils.lerp(restY + 1.15, restY, eased);
+          if (t >= 1) {
+            entry.dropping = false;
+            entry.mesh.position.y = restY;
+          }
+        }
+
+        renderer.render(scene, camera);
+      };
+
+      rafId = requestAnimationFrame(animate);
+
+      return () => {
+        cancelAnimationFrame(rafId);
+        resizeObserver.disconnect();
+        domEl.removeEventListener('pointerdown', handlePointerDown);
+        domEl.removeEventListener('pointermove', handlePointerMove);
+        domEl.removeEventListener('pointerup', handlePointerUp);
+        domEl.removeEventListener('pointercancel', handlePointerCancelOrLeave);
+        domEl.removeEventListener('pointerleave', handlePointerCancelOrLeave);
+        domEl.removeEventListener('contextmenu', handleContextMenu);
+
+        scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+            if (Array.isArray(obj.material)) {
+              for (const m of obj.material) m.dispose();
+            } else {
+              obj.material.dispose();
+            }
+          }
+        });
+
+        renderer.dispose();
+        if (domEl.parentElement === container) {
+          container.removeChild(domEl);
+        }
+      };
+    }, []);
 
   useEffect(() => {
     syncVisualsRef.current?.();

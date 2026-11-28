@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
+import { GameSoundButton } from '../../components/GameSoundButton';
+import { getSequenceCues } from '../../audio/gameSoundCues';
+import { useGameSounds } from '../../audio/useGameSounds';
 import type {
   ConnectionStatus,
   HostGameState,
@@ -47,6 +50,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
 
   const [role, setRole] = useState<'host' | 'client' | null>(null);
   const [gameState, setGameState] = useState<SanitizedGameState | null>(null);
+  useGameSounds(gameState, getSequenceCues);
   useGameGuideOnStart(gameState?.phase === 'playing');
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
@@ -527,6 +531,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
               Info
             </button>
             <GameGuideButton className="hidden lg:inline-flex" />
+            <GameSoundButton />
 
             <button
               type="button"

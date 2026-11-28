@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ModePicker, PlaySetup } from '../../components/PlaySetup';
 import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
+import { GameSoundButton } from '../../components/GameSoundButton';
+import { getDominoCues } from '../../audio/gameSoundCues';
+import { useGameSounds } from '../../audio/useGameSounds';
 import type { ConnectionStatus } from '../../types/game';
 import { getOrCreatePlayerId, setSessionPlayerId } from '../../network/roomCode';
 import {
@@ -51,6 +54,7 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
   const [targetScore, setTargetScore] = useState<number>(100);
 
   const [gameState, setGameState] = useState<DominoSanitizedState | null>(null);
+  useGameSounds(gameState, getDominoCues);
   useGameGuideOnStart(gameState?.phase === 'playing' || gameState?.phase === 'round_over');
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
@@ -938,6 +942,7 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
               Info
             </button>
             <GameGuideButton className="hidden lg:inline-flex" />
+            <GameSoundButton />
 
             <button
               type="button"

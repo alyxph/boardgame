@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
+import { useGameSounds } from '../../audio/useGameSounds';
+import type { GameCue } from '../../audio/gameAudio';
 import { getOrCreatePlayerId, setSessionPlayerId } from '../../network/roomCode';
 import {
   clearGameSession,
@@ -35,6 +37,23 @@ interface QuoridorAppProps {
   initialRoomCode?: string;
 }
 
+function getQuoridorCues(previous: QuoridorState | null, next: QuoridorState, viewerId: string): GameCue[] {
+  if (next.phase === 'waiting') return [];
+  if (!previous || previous.roomCode !== next.roomCode || previous.phase === 'waiting' ||
+    (previous.phase === 'finished' && next.phase === 'playing')) {
+    return next.phase === 'playing' && !next.lastAction ? ['start'] : [];
+  }
+
+  const cues: GameCue[] = [];
+  if (next.lastAction && next.lastAction.seq > (previous.lastAction?.seq ?? 0)) {
+    cues.push(next.lastAction.type === 'wall' ? 'wall' : 'pawn');
+  }
+  if (previous.phase === 'playing' && next.phase === 'finished') {
+    cues.push(next.winnerId === viewerId ? 'win' : 'end');
+  }
+  return cues;
+}
+
 export function QuoridorApp({
   onBackToHome,
   initialRoomCode = '',
@@ -67,6 +86,11 @@ export function QuoridorApp({
 
   useWakeLock(Boolean(gameState));
   useGameGuideOnStart(gameState?.phase === 'playing');
+  const getCues = useCallback(
+    (previous: QuoridorState | null, next: QuoridorState) => getQuoridorCues(previous, next, playerIdRef.current),
+    [],
+  );
+  useGameSounds(gameState, getCues);
 
   const teardown = useCallback(() => {
     if (hostRef.current) {
@@ -361,12 +385,11 @@ export function QuoridorApp({
     return getLegalPawnMoves(gameState, myId);
   }, [gameState, isMyTurn, myId]);
 
-  const reconnectBanner =
+  const reconnectBannerCard =
     gameState && connectionStatus !== 'connected' ? (
-      <div className="shrink-0 max-w-6xl w-full mx-auto px-3 pt-2 z-20">
-        <div
+      <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-900 font-medium"
+          className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/95 border border-amber-300 px-3 py-2 text-xs text-amber-900 font-medium shadow-md"
         >
           <span>
             {statusDetail ||
@@ -379,11 +402,16 @@ export function QuoridorApp({
             onClick={handleManualReconnect}
             className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold"
           >
-            Sambung Sekarang
-          </button>
-        </div>
-      </div>
+        Sambung Sekarang
+      </button>
+      </div >
     ) : null;
+
+  const reconnectBanner = reconnectBannerCard ? (
+    <div className="shrink-0 max-w-6xl w-full mx-auto px-3 pt-2 z-20">
+      {reconnectBannerCard}
+    </div>
+  ) : null;
 
   // 1. Lobby
   if (!gameState) {
@@ -620,26 +648,6 @@ export function QuoridorApp({
         onGoHome={handleGoHome}
       />
 
-      {reconnectBanner}
-
-      {errorMessage && (
-        <div className="shrink-0 max-w-4xl w-full mx-auto px-3 pt-1.5 z-20">
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3 py-1.5 text-xs text-red-800 font-medium"
-          >
-            <span>{errorMessage}</span>
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              className="text-red-700 font-bold hover:underline shrink-0"
-            >
-              Tutup
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Canvas 3D Three.js memenuhi seluruh area tengah viewport */}
       <main className="flex-1 min-h-0 relative">
         <Board3D
@@ -653,6 +661,27 @@ export function QuoridorApp({
           onMovePawn={handleMovePawn}
           onSelectWallSlot={handleSelectWallSlot}
         />
+
+        {(reconnectBannerCard || errorMessage) && (
+          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-md space-y-1.5">
+            {reconnectBannerCard}
+            {errorMessage && (
+              <div
+                role="alert"
+                className="pointer-events-auto flex items-center justify-between gap-2 rounded-lg bg-red-50/95 border border-red-200 px-3 py-1.5 text-xs text-red-800 font-medium shadow-md"
+              >
+                <span>{errorMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMessage(null)}
+                  className="text-red-700 font-bold hover:underline shrink-0"
+                >
+                  Tutup
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Notifikasi aksi terakhir tipis di pojok kiri atas canvas */}
         {gameState.logs.length > 0 && (

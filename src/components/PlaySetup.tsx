@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { GameGuideButton } from './GameGuide';
+import { GameSoundButton } from './GameSoundButton';
 import { gameCatalog, type SelectedGame } from './gameCatalog';
 import './play-shell.css';
 
@@ -86,7 +87,10 @@ export function PlaySetup({
           </div>
         </section>
         <section className="setup-panel" aria-labelledby="setup-title">
-          <h2 id="setup-title">Pilih cara bermain</h2>
+          <div className="flex items-start justify-between gap-2">
+            <h2 id="setup-title">Pilih cara bermain</h2>
+            <GameSoundButton light />
+          </div>
           {children}
         </section>
       </main>

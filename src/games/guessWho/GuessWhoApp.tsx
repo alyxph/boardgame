@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ModePicker, PlaySetup } from '../../components/PlaySetup';
 import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
+import { GameSoundButton } from '../../components/GameSoundButton';
+import { getGuessCues } from '../../audio/gameSoundCues';
+import { useGameSounds } from '../../audio/useGameSounds';
 import type { ConnectionStatus } from '../../types/game';
 import {
   getOrCreatePlayerId,
@@ -49,6 +52,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   const [roomCodeInput, setRoomCodeInput] = useState(initialRoomCode);
 
   const [gameState, setGameState] = useState<GWSanitizedState | null>(null);
+  useGameSounds(gameState, getGuessCues);
   useGameGuideOnStart(gameState?.phase === 'selecting' || gameState?.phase === 'playing');
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
@@ -747,7 +751,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     return (
       <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
         <header className="sticky top-0 z-30 bg-[#183B56] text-white border-b border-[#122D42]">
-          <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -766,6 +770,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
             </div>
             <div className="flex items-center gap-2">
               <GameGuideButton />
+              <GameSoundButton />
               <button
                 type="button"
                 onClick={handleLeaveRoom}
@@ -897,6 +902,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               Riwayat ({gameState.history.length})
             </button>
             <GameGuideButton />
+            <GameSoundButton />
             <button
               type="button"
               onClick={handleLeaveRoom}

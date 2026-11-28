@@ -2,6 +2,7 @@ import { TEAM_LABELS, type BoardCell, type Card, type TeamColor } from '../types
 import { formatCardLabel, hasAnyLegalMove, isDeadCard } from '../game/rules';
 import { isOneEyedJack, isTwoEyedJack } from '../game/deck';
 import { CardView } from './CardView';
+import { playGameCues, unlockGameAudio } from '../audio/gameAudio';
 
 interface PlayerHandProps {
   board: BoardCell[][];
@@ -229,7 +230,11 @@ export function PlayerHand({
                   card={card}
                   selected={selected}
                   isDead={dead}
-                  onClick={() => onSelectCard(selected ? null : card.id)}
+                  onClick={() => {
+                    unlockGameAudio();
+                    playGameCues(['paper']);
+                    onSelectCard(selected ? null : card.id);
+                  }}
                   className={[
                     'transition-all duration-200 ease-out origin-[50%_85%]',
                     index > 0 ? overlapClass : '',
