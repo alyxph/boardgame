@@ -362,7 +362,21 @@ export class GuessWhoPeerHost {
   }
 
   private sendToConn(conn: DataConnection, msg: GWHostMessage): void {
-    if (conn.open) conn.send(msg);
+    if (conn.open) {
+      try {
+        conn.send(msg);
+      } catch {
+        // abaikan jika kanal baru saja tertutup
+      }
+      return;
+    }
+    conn.once('open', () => {
+      try {
+        conn.send(msg);
+      } catch {
+        // abaikan
+      }
+    });
   }
 
   private handleClientMessage(conn: DataConnection, msg: GWClientMessage): void {

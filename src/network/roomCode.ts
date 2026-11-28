@@ -1,12 +1,51 @@
 const PEER_PREFIX = 'sequence-p2p-';
 const PLAYER_ID_STORAGE_KEY = 'sequence_p2p_player_id';
 
-export const PEER_CONFIG = {
-  iceServers: [
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [];
+
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  if (env?.VITE_TURN_URL) {
+    servers.push({
+      urls: env.VITE_TURN_URL,
+      username: env.VITE_TURN_USERNAME || undefined,
+      credential: env.VITE_TURN_CREDENTIAL || undefined,
+    });
+  }
+
+  servers.push(
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-  ],
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:openrelay.metered.ca:80' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turns:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+  );
+
+  return servers;
+}
+
+export const PEER_CONFIG: RTCConfiguration = {
+  iceServers: buildIceServers(),
+  iceCandidatePoolSize: 4,
 };
 
 export function generateRoomCode(): string {

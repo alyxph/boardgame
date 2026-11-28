@@ -348,8 +348,21 @@ export class SequencePeerHost {
 
   private sendToConn(conn: DataConnection, msg: HostMessage): void {
     if (conn.open) {
-      conn.send(msg);
+      try {
+        conn.send(msg);
+      } catch {
+        // abaikan jika kanal baru saja tertutup
+      }
+      return;
     }
+    // Jika pesan datang tepat sebelum event 'open' selesai di sisi Host, antrekan 1 kali
+    conn.once('open', () => {
+      try {
+        conn.send(msg);
+      } catch {
+        // abaikan
+      }
+    });
   }
 
   private handleClientMessage(conn: DataConnection, msg: ClientMessage): void {

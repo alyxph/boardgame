@@ -15,7 +15,7 @@ export interface ClientCallbacks {
   onHostClosed: (reason: string, canRetry?: boolean) => void;
 }
 
-const CONNECT_TIMEOUT_MS = 10000;
+const CONNECT_TIMEOUT_MS = 20000;
 const HEARTBEAT_INTERVAL_MS = 5000;
 const STALE_TIMEOUT_MS = 13000;
 const WAKE_VERIFY_TIMEOUT_MS = 4000;
@@ -99,8 +99,11 @@ export class SequencePeerClient {
       'connecting',
       isRetrying
         ? `Menyambung ulang ke ${this.roomCode}...`
-        : `Menghubungkan ke ${this.roomCode}...`,
+        : `Menghubungkan ke server P2P...`,
     );
+
+    let peerOpened = false;
+    let channelOpened = false;
 
     const peer = new Peer({ config: PEER_CONFIG });
     this.peer = peer;
@@ -112,9 +115,12 @@ export class SequencePeerClient {
         } else {
           this.explicitClose = true;
           this.callbacks.onStatusChange('error', 'Waktu koneksi habis.');
-          this.callbacks.onActionError(
-            `Tidak dapat terhubung ke room ${this.roomCode}. Pastikan kode benar dan Host masih aktif.`,
-          );
+          const detailReason = !peerOpened
+            ? 'Gagal terhubung ke server signaling PeerJS. Periksa koneksi internet Anda.'
+            : !channelOpened
+              ? `Room ${this.roomCode} belum merespons atau jaringan (NAT/firewall) memblokir jalur P2P. Pastikan Host aktif dan tidak terkunci.`
+              : `Host room ${this.roomCode} belum merespons permintaan masuk.`;
+          this.callbacks.onActionError(detailReason);
           this.cleanupAll();
         }
       }
@@ -125,8 +131,18 @@ export class SequencePeerClient {
         peer.destroy();
         return;
       }
+      peerOpened = true;
+      this.callbacks.onStatusChange(
+        'connecting',
+        isRetrying
+          ? `Menyambung ulang jalur P2P ke ${this.roomCode}...`
+          : `Membangun jalur P2P ke ${this.roomCode}...`,
+      );
 
-      const conn = peer.connect(hostPeerId, { reliable: true });
+      const conn = peer.connect(hostPeerId, {
+        reliable: true,
+        serialization: 'json',
+      });
       this.conn = conn;
 
       conn.on('open', () => {
@@ -134,6 +150,8 @@ export class SequencePeerClient {
           conn.close();
           return;
         }
+        channelOpened = true;
+        this.callbacks.onStatusChange('connecting', `Masuk ke room ${this.roomCode}...`);
         this.lastPongAt = Date.now();
         this.sendRaw({
           type: 'JOIN_REQUEST',
