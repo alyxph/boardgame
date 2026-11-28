@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ConnectionStatus,
+  HostGameState,
   SanitizedGameState,
   TeamColor,
 } from '../../types/game';
@@ -10,6 +11,11 @@ import { isOneEyedJack } from '../../game/deck';
 import { SequencePeerHost } from '../../network/peerHost';
 import { SequencePeerClient } from '../../network/peerClient';
 import { getOrCreatePlayerId, getRoomCodeFromUrl } from '../../network/roomCode';
+import {
+  clearGameSession,
+  loadGameSession,
+  saveGameSession,
+} from '../../network/sessionPersistence';
 import { LobbyScreen } from '../../components/LobbyScreen';
 import { WaitingRoom } from '../../components/WaitingRoom';
 import { GameBoard } from '../../components/GameBoard';
@@ -44,7 +50,10 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [hostClosedReason, setHostClosedReason] = useState<string | null>(null);
+  const [hostClosedInfo, setHostClosedInfo] = useState<{
+    reason: string;
+    canRetry: boolean;
+  } | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [boardZoomed, setBoardZoomed] = useState(false);
   const [showMobileInfo, setShowMobileInfo] = useState(false);
@@ -66,16 +75,103 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     }
   }, []);
 
+  const suspendNetworkForUnload = useCallback(() => {
+    if (hostRef.current) {
+      hostRef.current.suspendForUnload();
+      hostRef.current = null;
+    }
+    if (clientRef.current) {
+      clientRef.current.suspendForUnload();
+      clientRef.current = null;
+    }
+  }, []);
+
+  const attachHostInstance = useCallback((hostName: string) => {
+    const host = new SequencePeerHost({
+      onStatusChange: (status, detail) => {
+        setConnectionStatus(status);
+        setStatusDetail(detail ?? '');
+      },
+      onStateChange: (sanitized) => {
+        setGameState(sanitized);
+        setErrorMessage(null);
+      },
+      onError: (msg) => {
+        setErrorMessage(msg);
+      },
+      onHostStatePersist: (hostState) => {
+        saveGameSession<HostGameState>('sequence', {
+          role: 'host',
+          roomCode: hostState.roomCode,
+          playerName: hostName,
+          hostState,
+        });
+      },
+    });
+    hostRef.current = host;
+    return host;
+  }, []);
+
+  const attachClientInstance = useCallback((playerName: string, roomCode: string) => {
+    const client = new SequencePeerClient({
+      onStatusChange: (status, detail) => {
+        setConnectionStatus(status);
+        setStatusDetail(detail ?? '');
+      },
+      onStateChange: (sanitized) => {
+        setGameState(sanitized);
+        setHostClosedInfo(null);
+        setErrorMessage(null);
+        saveGameSession<HostGameState>('sequence', {
+          role: 'client',
+          roomCode: sanitized.roomCode || roomCode,
+          playerName,
+        });
+      },
+      onActionError: (msg) => {
+        setErrorMessage(msg);
+      },
+      onHostClosed: (reason, canRetry = false) => {
+        if (!canRetry) {
+          clearGameSession('sequence');
+        }
+        setHostClosedInfo({ reason, canRetry });
+      },
+    });
+    clientRef.current = client;
+    return client;
+  }, []);
+
+  // Pulihkan sesi tersimpan (jika tab tidak sengaja tertutup/refresh dan tidak ada ?room= di URL)
   useEffect(() => {
+    if (!initialRoomCode) {
+      const saved = loadGameSession<HostGameState>('sequence');
+      if (saved) {
+        setErrorMessage(null);
+        setHostClosedInfo(null);
+        if (saved.role === 'host') {
+          setRole('host');
+          const host = attachHostInstance(saved.playerName);
+          host.resumeFromSavedState(playerIdRef.current, saved.hostState);
+        } else {
+          setRole('client');
+          const client = attachClientInstance(saved.playerName, saved.roomCode);
+          client.connect(saved.roomCode, playerIdRef.current, saved.playerName, {
+            autoReconnect: true,
+          });
+        }
+      }
+    }
+
     const onBeforeUnload = () => {
-      teardownNetwork();
+      suspendNetworkForUnload();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
-      teardownNetwork();
+      suspendNetworkForUnload();
     };
-  }, [teardownNetwork]);
+  }, [initialRoomCode, attachHostInstance, attachClientInstance, suspendNetworkForUnload]);
 
   // Bersihkan kartu terpilih jika kartu sudah tidak ada di tangan
   useEffect(() => {
@@ -102,65 +198,37 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     (playerName: string, botCount: 0 | 1 | 2) => {
       teardownNetwork();
       setErrorMessage(null);
-      setHostClosedReason(null);
+      setHostClosedInfo(null);
       setRole('host');
 
-      const host = new SequencePeerHost({
-        onStatusChange: (status, detail) => {
-          setConnectionStatus(status);
-          setStatusDetail(detail ?? '');
-        },
-        onStateChange: (sanitized) => {
-          setGameState(sanitized);
-          setErrorMessage(null);
-        },
-        onError: (msg) => {
-          setErrorMessage(msg);
-        },
-      });
-      hostRef.current = host;
+      const host = attachHostInstance(playerName);
       host.start(playerIdRef.current, playerName, botCount);
     },
-    [teardownNetwork],
+    [teardownNetwork, attachHostInstance],
   );
 
   const handleJoinRoom = useCallback(
     (playerName: string, roomCode: string) => {
       teardownNetwork();
       setErrorMessage(null);
-      setHostClosedReason(null);
+      setHostClosedInfo(null);
       setRole('client');
 
-      const client = new SequencePeerClient({
-        onStatusChange: (status, detail) => {
-          setConnectionStatus(status);
-          setStatusDetail(detail ?? '');
-        },
-        onStateChange: (sanitized) => {
-          setGameState(sanitized);
-          setErrorMessage(null);
-        },
-        onActionError: (msg) => {
-          setErrorMessage(msg);
-        },
-        onHostClosed: (reason) => {
-          setHostClosedReason(reason);
-        },
-      });
-      clientRef.current = client;
+      const client = attachClientInstance(playerName, roomCode);
       client.connect(roomCode, playerIdRef.current, playerName);
     },
-    [teardownNetwork],
+    [teardownNetwork, attachClientInstance],
   );
 
   const handleLeaveRoom = useCallback(() => {
+    clearGameSession('sequence');
     teardownNetwork();
     setRole(null);
     setGameState(null);
     setConnectionStatus('idle');
     setStatusDetail('');
     setErrorMessage(null);
-    setHostClosedReason(null);
+    setHostClosedInfo(null);
     setSelectedCardId(null);
     setBoardZoomed(false);
     setShowMobileInfo(false);
@@ -271,6 +339,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         onJoinRoom={handleJoinRoom}
         onClearError={() => setErrorMessage(null)}
         onBackToHome={() => {
+          clearGameSession('sequence');
           teardownNetwork();
           onBackToHome();
         }}
@@ -278,8 +347,8 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     );
   }
 
-  // Modal pemberitahuan jika Host keluar
-  const hostDisconnectedOverlay = hostClosedReason && (
+  // Modal pemberitahuan jika Host keluar atau gagal reconnect
+  const hostDisconnectedOverlay = hostClosedInfo && (
     <div
       role="dialog"
       aria-modal="true"
@@ -290,16 +359,36 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
           <span className="inline-block text-[11px] font-bold uppercase tracking-wide px-2 py-0.5 rounded bg-red-100 text-red-800">
             Koneksi Terputus
           </span>
-          <h2 className="text-lg font-bold text-[#183B56]">Host Keluar dari Room</h2>
-          <p className="text-sm text-slate-600">{hostClosedReason}</p>
+          <h2 className="text-lg font-bold text-[#183B56]">
+            {hostClosedInfo.canRetry ? 'Koneksi ke Host Terputus' : 'Host Keluar dari Room'}
+          </h2>
+          <p className="text-sm text-slate-600">{hostClosedInfo.reason}</p>
         </div>
-        <button
-          type="button"
-          onClick={handleLeaveRoom}
-          className="w-full min-h-[44px] rounded-lg bg-[#183B56] hover:bg-[#122D42] text-white text-sm font-semibold py-2.5 px-4 transition-colors"
-        >
-          Kembali ke Halaman Utama
-        </button>
+        <div className="flex flex-col gap-2">
+          {hostClosedInfo.canRetry && (
+            <button
+              type="button"
+              onClick={() => {
+                setHostClosedInfo(null);
+                clientRef.current?.reconnectNow();
+              }}
+              className="w-full min-h-[44px] rounded-lg bg-[#1D74F5] hover:bg-[#155CC9] text-white text-sm font-semibold py-2.5 px-4 transition-colors"
+            >
+              Coba Sambung Lagi
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleLeaveRoom}
+            className={`w-full min-h-[44px] rounded-lg text-sm font-semibold py-2.5 px-4 transition-colors ${
+              hostClosedInfo.canRetry
+                ? 'border border-slate-300 text-[#183B56] hover:bg-slate-50'
+                : 'bg-[#183B56] hover:bg-[#122D42] text-white'
+            }`}
+          >
+            Keluar Room
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -448,6 +537,24 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
           </button>
         </div>
       </div>
+
+      {/* Banner reconnecting otomatis untuk Client */}
+      {role === 'client' &&
+        !hostClosedInfo &&
+        (connectionStatus === 'connecting' || connectionStatus === 'disconnected') && (
+          <div className="shrink-0 max-w-7xl w-full mx-auto px-2.5 sm:px-4 pt-2">
+            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-950 font-medium">
+              <span>{statusDetail || 'Menyambung ulang ke Host secara otomatis...'}</span>
+              <button
+                type="button"
+                onClick={() => clientRef.current?.reconnectNow()}
+                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+              >
+                Sambung Sekarang
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Banner peringatan jika ada pemain terputus atau error validasi */}
       {(errorMessage || disconnectedPlayers.length > 0) && (

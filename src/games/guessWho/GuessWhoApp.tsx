@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ConnectionStatus } from '../../types/game';
 import { getOrCreatePlayerId } from '../../network/roomCode';
+import {
+  clearGameSession,
+  loadGameSession,
+  saveGameSession,
+} from '../../network/sessionPersistence';
 import { GW_CHARACTERS, GW_CHARACTER_MAP, PRESET_QUESTIONS, evaluatePresetQuestion } from './characters';
 import { CharacterDetailModal } from './CharacterDetailModal';
 import { CharacterPortrait } from './CharacterPortrait';
@@ -11,7 +16,7 @@ import {
   normalizeGWRoomCode,
 } from './peerHost';
 import { GuessWhoPeerClient } from './peerClient';
-import type { GWSanitizedState } from './types';
+import type { GWHostState, GWSanitizedState } from './types';
 
 interface GuessWhoAppProps {
   onBackToHome: () => void;
@@ -36,7 +41,10 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [hostClosedReason, setHostClosedReason] = useState<string | null>(null);
+  const [hostClosedInfo, setHostClosedInfo] = useState<{
+    reason: string;
+    canRetry: boolean;
+  } | null>(null);
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
 
   const [showQuestionSheet, setShowQuestionSheet] = useState(false);
@@ -61,14 +69,96 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     }
   }, []);
 
+  const suspendForUnload = useCallback(() => {
+    if (hostRef.current) {
+      hostRef.current.suspendForUnload();
+      hostRef.current = null;
+    }
+    if (clientRef.current) {
+      clientRef.current.suspendForUnload();
+      clientRef.current = null;
+    }
+  }, []);
+
+  const attachHostInstance = useCallback((name: string) => {
+    const host = new GuessWhoPeerHost({
+      onStatusChange: (status, detail) => {
+        setConnectionStatus(status);
+        setStatusDetail(detail ?? '');
+      },
+      onStateChange: (sanitized) => {
+        setGameState(sanitized);
+        setErrorMessage(null);
+      },
+      onError: (msg) => setErrorMessage(msg),
+      onHostStatePersist: (hostState) => {
+        saveGameSession<GWHostState>('guesswho', {
+          role: 'host',
+          roomCode: hostState.roomCode,
+          playerName: name,
+          hostState,
+        });
+      },
+    });
+    hostRef.current = host;
+    return host;
+  }, []);
+
+  const attachClientInstance = useCallback((name: string, code: string) => {
+    const client = new GuessWhoPeerClient({
+      onStatusChange: (status, detail) => {
+        setConnectionStatus(status);
+        setStatusDetail(detail ?? '');
+      },
+      onStateChange: (sanitized) => {
+        setGameState(sanitized);
+        setHostClosedInfo(null);
+        setErrorMessage(null);
+        saveGameSession<GWHostState>('guesswho', {
+          role: 'client',
+          roomCode: sanitized.roomCode || code,
+          playerName: name,
+        });
+      },
+      onActionError: (msg) => setErrorMessage(msg),
+      onHostClosed: (reason, canRetry = false) => {
+        if (!canRetry) {
+          clearGameSession('guesswho');
+        }
+        setHostClosedInfo({ reason, canRetry });
+      },
+    });
+    clientRef.current = client;
+    return client;
+  }, []);
+
   useEffect(() => {
-    const onBeforeUnload = () => teardown();
+    if (!initialRoomCode) {
+      const saved = loadGameSession<GWHostState>('guesswho');
+      if (saved) {
+        setErrorMessage(null);
+        setHostClosedInfo(null);
+        if (saved.role === 'host') {
+          setRole('host');
+          const host = attachHostInstance(saved.playerName);
+          host.resumeFromSavedState(playerIdRef.current, saved.hostState);
+        } else {
+          setRole('client');
+          const client = attachClientInstance(saved.playerName, saved.roomCode);
+          client.connect(saved.roomCode, playerIdRef.current, saved.playerName, {
+            autoReconnect: true,
+          });
+        }
+      }
+    }
+
+    const onBeforeUnload = () => suspendForUnload();
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
-      teardown();
+      suspendForUnload();
     };
-  }, [teardown]);
+  }, [initialRoomCode, attachHostInstance, attachClientInstance, suspendForUnload]);
 
   // Tampilkan banner hasil tebakan di papan selama 2,2 detik sebelum modal akhir terbuka
   useEffect(() => {
@@ -87,54 +177,30 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     (mode: 'solo' | 'create', name: string) => {
       teardown();
       setErrorMessage(null);
-      setHostClosedReason(null);
+      setHostClosedInfo(null);
       setRole('host');
 
-      const host = new GuessWhoPeerHost({
-        onStatusChange: (status, detail) => {
-          setConnectionStatus(status);
-          setStatusDetail(detail ?? '');
-        },
-        onStateChange: (sanitized) => {
-          setGameState(sanitized);
-          setErrorMessage(null);
-        },
-        onError: (msg) => setErrorMessage(msg),
-      });
-      hostRef.current = host;
-
+      const host = attachHostInstance(name);
       if (mode === 'solo') {
         host.startSoloVsBot(playerIdRef.current, name);
       } else {
         host.startP2P(playerIdRef.current, name);
       }
     },
-    [teardown],
+    [teardown, attachHostInstance],
   );
 
   const startClientSession = useCallback(
     (name: string, code: string) => {
       teardown();
       setErrorMessage(null);
-      setHostClosedReason(null);
+      setHostClosedInfo(null);
       setRole('client');
 
-      const client = new GuessWhoPeerClient({
-        onStatusChange: (status, detail) => {
-          setConnectionStatus(status);
-          setStatusDetail(detail ?? '');
-        },
-        onStateChange: (sanitized) => {
-          setGameState(sanitized);
-          setErrorMessage(null);
-        },
-        onActionError: (msg) => setErrorMessage(msg),
-        onHostClosed: (reason) => setHostClosedReason(reason),
-      });
-      clientRef.current = client;
+      const client = attachClientInstance(name, code);
       client.connect(code, playerIdRef.current, name);
     },
-    [teardown],
+    [teardown, attachClientInstance],
   );
 
   const handleLobbySubmit = (e: FormEvent) => {
@@ -153,13 +219,14 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   };
 
   const handleLeaveRoom = useCallback(() => {
+    clearGameSession('guesswho');
     teardown();
     setRole(null);
     setGameState(null);
     setConnectionStatus('idle');
     setStatusDetail('');
     setErrorMessage(null);
-    setHostClosedReason(null);
+    setHostClosedInfo(null);
     setGuessMode(false);
     setPendingGuessId(null);
     setShowQuestionSheet(false);
@@ -280,6 +347,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               <button
                 type="button"
                 onClick={() => {
+                  clearGameSession('guesswho');
                   teardown();
                   onBackToHome();
                 }}
@@ -432,8 +500,8 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     );
   }
 
-  // Overlay jika Host menutup room
-  const hostDisconnectedOverlay = hostClosedReason && (
+  // Overlay jika Host menutup room atau gagal reconnect
+  const hostDisconnectedOverlay = hostClosedInfo && (
     <div
       role="dialog"
       aria-modal="true"
@@ -444,16 +512,36 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           <span className="inline-block text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-red-100 text-red-800">
             Koneksi Terputus
           </span>
-          <h2 className="text-lg font-bold text-[#183B56]">Host Keluar dari Room</h2>
-          <p className="text-sm text-slate-600">{hostClosedReason}</p>
+          <h2 className="text-lg font-bold text-[#183B56]">
+            {hostClosedInfo.canRetry ? 'Koneksi ke Host Terputus' : 'Host Keluar dari Room'}
+          </h2>
+          <p className="text-sm text-slate-600">{hostClosedInfo.reason}</p>
         </div>
-        <button
-          type="button"
-          onClick={handleLeaveRoom}
-          className="w-full min-h-[44px] rounded-lg bg-[#183B56] text-white text-sm font-semibold py-2.5 px-4"
-        >
-          Kembali ke Lobby
-        </button>
+        <div className="flex flex-col gap-2">
+          {hostClosedInfo.canRetry && (
+            <button
+              type="button"
+              onClick={() => {
+                setHostClosedInfo(null);
+                clientRef.current?.reconnectNow();
+              }}
+              className="w-full min-h-[44px] rounded-lg bg-[#1D74F5] hover:bg-[#155CC9] text-white text-sm font-semibold py-2.5 px-4"
+            >
+              Coba Sambung Lagi
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleLeaveRoom}
+            className={`w-full min-h-[44px] rounded-lg text-sm font-semibold py-2.5 px-4 ${
+              hostClosedInfo.canRetry
+                ? 'border border-slate-300 text-[#183B56] hover:bg-slate-50'
+                : 'bg-[#183B56] text-white'
+            }`}
+          >
+            Keluar Room
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -543,7 +631,24 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               })}
             </div>
 
-            {errorMessage && (
+            {role === 'client' &&
+        !hostClosedInfo &&
+        (connectionStatus === 'connecting' || connectionStatus === 'disconnected') && (
+          <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
+            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950 font-medium">
+              <span>{statusDetail || 'Menyambung ulang ke Host secara otomatis...'}</span>
+              <button
+                type="button"
+                onClick={() => clientRef.current?.reconnectNow()}
+                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+              >
+                Sambung Sekarang
+              </button>
+            </div>
+          </div>
+        )}
+
+      {errorMessage && (
               <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800">
                 {errorMessage}
               </div>
@@ -798,6 +903,23 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           </div>
         </div>
       )}
+
+      {role === 'client' &&
+        !hostClosedInfo &&
+        (connectionStatus === 'connecting' || connectionStatus === 'disconnected') && (
+          <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
+            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950 font-medium">
+              <span>{statusDetail || 'Menyambung ulang ke Host secara otomatis...'}</span>
+              <button
+                type="button"
+                onClick={() => clientRef.current?.reconnectNow()}
+                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+              >
+                Sambung Sekarang
+              </button>
+            </div>
+          </div>
+        )}
 
       {errorMessage && (
         <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">

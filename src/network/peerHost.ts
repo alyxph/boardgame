@@ -35,11 +35,13 @@ export interface HostCallbacks {
   onStatusChange: (status: ConnectionStatus, detail?: string) => void;
   onStateChange: (state: SanitizedGameState) => void;
   onError: (message: string) => void;
+  onHostStatePersist?: (state: HostGameState) => void;
 }
 
 /**
  * Host-Authoritative PeerJS controller (topologi Star).
- * Menyimpan seluruh source of truth game dan hanya mengirim sanitized state ke tiap klien.
+ * Mendukung PONG heartbeat, pemulihan signaling pasca kunci layar HP,
+ * dan pemulihan room yang sama jika Host tidak sengaja refresh tab.
  */
 export class SequencePeerHost {
   private peer: Peer | null = null;
@@ -49,6 +51,8 @@ export class SequencePeerHost {
   private callbacks: HostCallbacks;
   private destroyed = false;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private resumeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private lifecycleAttached = false;
 
   constructor(callbacks: HostCallbacks) {
     this.callbacks = callbacks;
@@ -69,6 +73,7 @@ export class SequencePeerHost {
 
     const peer = new Peer(peerId, { config: PEER_CONFIG });
     this.peer = peer;
+    this.attachLifecycleListeners();
 
     peer.on('open', () => {
       if (this.destroyed) {
@@ -90,6 +95,70 @@ export class SequencePeerHost {
       this.broadcastState();
     });
 
+    this.attachPeerListeners(peer, () => {
+      if (attempt < 5) {
+        peer.destroy();
+        this.start(hostPlayerId, hostName, initialBotCount, attempt + 1);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * Membuka kembali room yang sama dari snapshot tersimpan (misal setelah tab Host tidak sengaja di-refresh).
+   */
+  public resumeFromSavedState(
+    hostPlayerId: string,
+    savedState: HostGameState,
+    attempt = 0,
+  ): void {
+    this.destroyed = false;
+    this.hostPlayerId = hostPlayerId;
+    this.callbacks.onStatusChange(
+      'connecting',
+      `Memulihkan room ${savedState.roomCode}...`,
+    );
+
+    const normalizedPlayers = savedState.players.map((p) =>
+      p.isHost || p.isBot ? { ...p, connected: true } : { ...p, connected: false },
+    );
+    const resumedState: HostGameState = {
+      ...savedState,
+      players: normalizedPlayers,
+    };
+    this.state = resumedState;
+
+    const peerId = roomCodeToPeerId(savedState.roomCode);
+    const peer = new Peer(peerId, { config: PEER_CONFIG });
+    this.peer = peer;
+    this.attachLifecycleListeners();
+
+    peer.on('open', () => {
+      if (this.destroyed) {
+        peer.destroy();
+        return;
+      }
+      this.callbacks.onStatusChange('connected', `Room ${savedState.roomCode} aktif`);
+      this.broadcastState();
+    });
+
+    this.attachPeerListeners(peer, () => {
+      if (attempt < 6) {
+        peer.destroy();
+        this.resumeRetryTimer = setTimeout(() => {
+          this.resumeRetryTimer = null;
+          if (!this.destroyed) {
+            this.resumeFromSavedState(hostPlayerId, resumedState, attempt + 1);
+          }
+        }, 1500);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  private attachPeerListeners(peer: Peer, onUnavailableId: () => boolean): void {
     peer.on('connection', (conn) => {
       if (this.destroyed) {
         conn.close();
@@ -112,9 +181,7 @@ export class SequencePeerHost {
     peer.on('error', (err) => {
       if (this.destroyed) return;
       const errType = (err as { type?: string }).type;
-      if (errType === 'unavailable-id' && attempt < 5) {
-        peer.destroy();
-        this.start(hostPlayerId, hostName, initialBotCount, attempt + 1);
+      if (errType === 'unavailable-id' && onUnavailableId()) {
         return;
       }
       this.callbacks.onStatusChange('error', 'Gagal membuat room.');
@@ -124,6 +191,36 @@ export class SequencePeerHost {
           : `Kesalahan jaringan Host: ${err.message || errType || 'tidak diketahui'}`,
       );
     });
+  }
+
+  private handleLifecycleResume = (): void => {
+    if (this.destroyed || !this.peer || this.peer.destroyed) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (this.peer.disconnected) {
+      this.peer.reconnect();
+    }
+  };
+
+  private attachLifecycleListeners(): void {
+    if (this.lifecycleAttached) return;
+    this.lifecycleAttached = true;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleLifecycleResume);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.handleLifecycleResume);
+    }
+  }
+
+  private detachLifecycleListeners(): void {
+    if (!this.lifecycleAttached) return;
+    this.lifecycleAttached = false;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleLifecycleResume);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleLifecycleResume);
+    }
   }
 
   private attachConnection(conn: DataConnection): void {
@@ -149,7 +246,6 @@ export class SequencePeerHost {
     this.peers.delete(peerId);
 
     if (entry.playerId && this.state) {
-      // Pastikan pemain tidak punya koneksi baru yang aktif sebelum menandai putus
       const stillConnectedElsewhere = Array.from(this.peers.values()).some(
         (p) => p.playerId === entry.playerId && p.conn.open,
       );
@@ -168,6 +264,11 @@ export class SequencePeerHost {
 
   private handleClientMessage(conn: DataConnection, msg: ClientMessage): void {
     if (!this.state) return;
+    if (msg.type === 'PING') {
+      this.sendToConn(conn, { type: 'PONG' });
+      return;
+    }
+
     const entry = this.peers.get(conn.peer);
     if (!entry) return;
 
@@ -179,7 +280,6 @@ export class SequencePeerHost {
         return;
       }
 
-      // Tutup koneksi lama jika player yang sama reconnect dari peer baru
       for (const [oldPeerId, oldEntry] of this.peers.entries()) {
         if (oldPeerId !== conn.peer && oldEntry.playerId === msg.playerId) {
           this.peers.delete(oldPeerId);
@@ -258,7 +358,7 @@ export class SequencePeerHost {
 
   private broadcastState(): void {
     if (!this.state) return;
-    // Update UI Host dengan state yang juga tersanitasi untuk Host
+    this.callbacks.onHostStatePersist?.(this.state);
     this.callbacks.onStateChange(sanitizeStateForPlayer(this.state, this.hostPlayerId));
 
     for (const entry of this.peers.values()) {
@@ -273,15 +373,22 @@ export class SequencePeerHost {
     this.scheduleBotTurnIfNeeded();
   }
 
-  private clearBotTimer(): void {
+  private clearTimers(): void {
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
     }
+    if (this.resumeRetryTimer) {
+      clearTimeout(this.resumeRetryTimer);
+      this.resumeRetryTimer = null;
+    }
   }
 
   private scheduleBotTurnIfNeeded(): void {
-    this.clearBotTimer();
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
     if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
 
     const activePlayer = this.state.players[this.state.currentTurnIndex];
@@ -413,14 +520,41 @@ export class SequencePeerHost {
 
   public hostReturnToWaitingRoom(): void {
     if (!this.state) return;
-    this.clearBotTimer();
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
     this.state = resetToWaitingRoom(this.state);
     this.broadcastState();
   }
 
+  /**
+   * Dipanggil saat tab Host di-refresh/ditutup mendadak: bersihkan peer tanpa mengirim HOST_CLOSED
+   * agar klien otomatis reconnect ketika Host pulih.
+   */
+  public suspendForUnload(): void {
+    this.destroyed = true;
+    this.clearTimers();
+    this.detachLifecycleListeners();
+    for (const entry of this.peers.values()) {
+      try {
+        entry.conn.close();
+      } catch {
+        // abaikan
+      }
+    }
+    this.peers.clear();
+    if (this.peer) {
+      this.peer.destroy();
+      this.peer = null;
+    }
+    this.state = null;
+  }
+
   public destroy(): void {
     this.destroyed = true;
-    this.clearBotTimer();
+    this.clearTimers();
+    this.detachLifecycleListeners();
     for (const entry of this.peers.values()) {
       try {
         this.sendToConn(entry.conn, {

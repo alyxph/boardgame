@@ -112,6 +112,7 @@ export type GWClientMessage =
   | { type: 'AUTO_FLIP' }
   | { type: 'END_TURN' }
   | { type: 'MAKE_GUESS'; characterId: string }
+  | { type: 'PING' }
   | { type: 'LEAVE_ROOM' };
 
 export type GWHostMessage =
@@ -119,4 +120,5 @@ export type GWHostMessage =
   | { type: 'JOIN_REJECTED'; reason: string }
   | { type: 'STATE_UPDATE'; state: GWSanitizedState }
   | { type: 'ACTION_ERROR'; message: string }
+  | { type: 'PONG' }
   | { type: 'HOST_CLOSED'; reason: string };

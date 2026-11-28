@@ -59,6 +59,7 @@ export interface GWHostCallbacks {
   onStatusChange: (status: ConnectionStatus, detail?: string) => void;
   onStateChange: (state: GWSanitizedState) => void;
   onError: (message: string) => void;
+  onHostStatePersist?: (state: GWHostState) => void;
 }
 
 export class GuessWhoPeerHost {
@@ -69,6 +70,8 @@ export class GuessWhoPeerHost {
   private callbacks: GWHostCallbacks;
   private destroyed = false;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private resumeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private lifecycleAttached = false;
 
   constructor(callbacks: GWHostCallbacks) {
     this.callbacks = callbacks;
@@ -101,6 +104,7 @@ export class GuessWhoPeerHost {
     const peerId = gwRoomCodeToPeerId(roomCode);
     const peer = new Peer(peerId, { config: PEER_CONFIG });
     this.peer = peer;
+    this.attachLifecycleListeners();
 
     peer.on('open', () => {
       if (this.destroyed) {
@@ -116,6 +120,75 @@ export class GuessWhoPeerHost {
       this.broadcastState();
     });
 
+    this.attachPeerListeners(peer, () => {
+      if (attempt < 5) {
+        peer.destroy();
+        this.startP2P(hostPlayerId, hostName, attempt + 1);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  public resumeFromSavedState(
+    hostPlayerId: string,
+    savedState: GWHostState,
+    attempt = 0,
+  ): void {
+    this.destroyed = false;
+    this.hostPlayerId = hostPlayerId;
+
+    if (savedState.vsBot) {
+      this.state = savedState;
+      this.callbacks.onStatusChange('connected', 'Mode Solo vs Bot AI');
+      this.broadcastState();
+      return;
+    }
+
+    this.callbacks.onStatusChange(
+      'connecting',
+      `Memulihkan room ${savedState.roomCode}...`,
+    );
+
+    const normalizedPlayers = savedState.players.map((p) =>
+      p.isHost || p.isBot ? { ...p, connected: true } : { ...p, connected: false },
+    );
+    const resumedState: GWHostState = {
+      ...savedState,
+      players: normalizedPlayers,
+    };
+    this.state = resumedState;
+
+    const peerId = gwRoomCodeToPeerId(savedState.roomCode);
+    const peer = new Peer(peerId, { config: PEER_CONFIG });
+    this.peer = peer;
+    this.attachLifecycleListeners();
+
+    peer.on('open', () => {
+      if (this.destroyed) {
+        peer.destroy();
+        return;
+      }
+      this.callbacks.onStatusChange('connected', `Room ${savedState.roomCode} aktif`);
+      this.broadcastState();
+    });
+
+    this.attachPeerListeners(peer, () => {
+      if (attempt < 6) {
+        peer.destroy();
+        this.resumeRetryTimer = setTimeout(() => {
+          this.resumeRetryTimer = null;
+          if (!this.destroyed) {
+            this.resumeFromSavedState(hostPlayerId, resumedState, attempt + 1);
+          }
+        }, 1500);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  private attachPeerListeners(peer: Peer, onUnavailableId: () => boolean): void {
     peer.on('connection', (conn) => {
       if (this.destroyed) {
         conn.close();
@@ -133,14 +206,44 @@ export class GuessWhoPeerHost {
     peer.on('error', (err) => {
       if (this.destroyed) return;
       const errType = (err as { type?: string }).type;
-      if (errType === 'unavailable-id' && attempt < 5) {
-        peer.destroy();
-        this.startP2P(hostPlayerId, hostName, attempt + 1);
+      if (errType === 'unavailable-id' && onUnavailableId()) {
         return;
       }
       this.callbacks.onStatusChange('error', 'Gagal membuat room.');
-      this.callbacks.onError(`Kesalahan jaringan Host: ${err.message || errType || 'tidak diketahui'}`);
+      this.callbacks.onError(
+        `Kesalahan jaringan Host: ${err.message || errType || 'tidak diketahui'}`,
+      );
     });
+  }
+
+  private handleLifecycleResume = (): void => {
+    if (this.destroyed || !this.peer || this.peer.destroyed) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (this.peer.disconnected) {
+      this.peer.reconnect();
+    }
+  };
+
+  private attachLifecycleListeners(): void {
+    if (this.lifecycleAttached) return;
+    this.lifecycleAttached = true;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleLifecycleResume);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.handleLifecycleResume);
+    }
+  }
+
+  private detachLifecycleListeners(): void {
+    if (!this.lifecycleAttached) return;
+    this.lifecycleAttached = false;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleLifecycleResume);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleLifecycleResume);
+    }
   }
 
   private attachConnection(conn: DataConnection): void {
@@ -160,8 +263,13 @@ export class GuessWhoPeerHost {
     if (!entry) return;
     this.peers.delete(peerId);
     if (entry.playerId && this.state) {
-      this.state = markGWPlayerDisconnected(this.state, entry.playerId);
-      this.broadcastState();
+      const stillConnectedElsewhere = Array.from(this.peers.values()).some(
+        (p) => p.playerId === entry.playerId && p.conn.open,
+      );
+      if (!stillConnectedElsewhere) {
+        this.state = markGWPlayerDisconnected(this.state, entry.playerId);
+        this.broadcastState();
+      }
     }
   }
 
@@ -171,6 +279,11 @@ export class GuessWhoPeerHost {
 
   private handleClientMessage(conn: DataConnection, msg: GWClientMessage): void {
     if (!this.state) return;
+    if (msg.type === 'PING') {
+      this.sendToConn(conn, { type: 'PONG' });
+      return;
+    }
+
     const entry = this.peers.get(conn.peer);
     if (!entry) return;
 
@@ -181,6 +294,14 @@ export class GuessWhoPeerHost {
         setTimeout(() => conn.close(), 150);
         return;
       }
+
+      for (const [oldPeerId, oldEntry] of this.peers.entries()) {
+        if (oldPeerId !== conn.peer && oldEntry.playerId === msg.playerId) {
+          this.peers.delete(oldPeerId);
+          oldEntry.conn.close();
+        }
+      }
+
       entry.playerId = msg.playerId;
       this.state = res.state;
       this.sendToConn(conn, {
@@ -239,6 +360,7 @@ export class GuessWhoPeerHost {
 
   private broadcastState(): void {
     if (!this.state) return;
+    this.callbacks.onHostStatePersist?.(this.state);
     this.callbacks.onStateChange(sanitizeGWStateForPlayer(this.state, this.hostPlayerId));
     for (const entry of this.peers.values()) {
       if (entry.playerId && entry.conn.open) {
@@ -251,15 +373,22 @@ export class GuessWhoPeerHost {
     this.scheduleBotIfNeeded();
   }
 
-  private clearBotTimer(): void {
+  private clearTimers(): void {
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
     }
+    if (this.resumeRetryTimer) {
+      clearTimeout(this.resumeRetryTimer);
+      this.resumeRetryTimer = null;
+    }
   }
 
   private scheduleBotIfNeeded(): void {
-    this.clearBotTimer();
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
     if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
 
     const bot = this.state.players.find((p) => p.isBot);
@@ -268,7 +397,6 @@ export class GuessWhoPeerHost {
     const activePlayer = this.state.players[this.state.currentTurnIndex];
     const defender = this.state.players[(this.state.currentTurnIndex + 1) % 2];
 
-    // Bot menjawab pertanyaan pemain
     if (this.state.turnStage === 'answering' && defender?.id === bot.id) {
       this.botTimer = setTimeout(() => {
         if (this.destroyed || !this.state || !this.state.activeQuestion) return;
@@ -282,7 +410,6 @@ export class GuessWhoPeerHost {
       return;
     }
 
-    // Bot bertanya atau menebak pada gilirannya
     if (activePlayer?.id === bot.id && this.state.turnStage === 'asking') {
       this.botTimer = setTimeout(() => {
         if (this.destroyed || !this.state) return;
@@ -299,7 +426,6 @@ export class GuessWhoPeerHost {
       return;
     }
 
-    // Setelah mendapat jawaban dari pemain, Bot mengakhiri giliran (eliminasi sudah dihitung saat answerGWQuestion)
     if (activePlayer?.id === bot.id && this.state.turnStage === 'eliminating') {
       this.botTimer = setTimeout(() => {
         if (this.destroyed || !this.state) return;
@@ -404,7 +530,10 @@ export class GuessWhoPeerHost {
 
   public hostPlayAgain(): void {
     if (!this.state) return;
-    this.clearBotTimer();
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
     if (this.state.vsBot) {
       const started = startGWGame(resetGWToWaiting(this.state));
       this.state = started.state;
@@ -414,9 +543,29 @@ export class GuessWhoPeerHost {
     this.broadcastState();
   }
 
+  public suspendForUnload(): void {
+    this.destroyed = true;
+    this.clearTimers();
+    this.detachLifecycleListeners();
+    for (const entry of this.peers.values()) {
+      try {
+        entry.conn.close();
+      } catch {
+        // abaikan
+      }
+    }
+    this.peers.clear();
+    if (this.peer) {
+      this.peer.destroy();
+      this.peer = null;
+    }
+    this.state = null;
+  }
+
   public destroy(): void {
     this.destroyed = true;
-    this.clearBotTimer();
+    this.clearTimers();
+    this.detachLifecycleListeners();
     for (const entry of this.peers.values()) {
       try {
         this.sendToConn(entry.conn, {

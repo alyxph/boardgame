@@ -121,6 +121,7 @@ export type ClientMessage =
   | { type: 'PLAY_CARD'; cardId: string; row: number; col: number }
   | { type: 'EXCHANGE_DEAD_CARD'; cardId: string }
   | { type: 'PASS_TURN' }
+  | { type: 'PING' }
   | { type: 'LEAVE_ROOM' };
 
 export type HostMessage =
@@ -128,6 +129,7 @@ export type HostMessage =
   | { type: 'JOIN_REJECTED'; reason: string }
   | { type: 'STATE_UPDATE'; state: SanitizedGameState }
   | { type: 'ACTION_ERROR'; message: string }
+  | { type: 'PONG' }
   | { type: 'HOST_CLOSED'; reason: string };
 
 export type ConnectionStatus =

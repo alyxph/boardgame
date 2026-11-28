@@ -4,6 +4,7 @@ import { SequenceApp } from './games/sequence/SequenceApp';
 import { GuessWhoApp } from './games/guessWho/GuessWhoApp';
 import { normalizeRoomCode } from './network/roomCode';
 import { normalizeGWRoomCode } from './games/guessWho/peerHost';
+import { clearGameSession, loadGameSession } from './network/sessionPersistence';
 
 function parseInitialRoute(): {
   screen: 'home' | SelectedGame;
@@ -31,6 +32,14 @@ function parseInitialRoute(): {
     };
   }
 
+  // Jika user tidak sengaja refresh/tutup layar saat masih dalam room, pulihkan game terakhir
+  if (loadGameSession('guesswho')) {
+    return { screen: 'guesswho', roomCode: '' };
+  }
+  if (loadGameSession('sequence')) {
+    return { screen: 'sequence', roomCode: '' };
+  }
+
   return { screen: 'home', roomCode: '' };
 }
 
@@ -40,6 +49,8 @@ export default function App() {
   const [initialRoomCode, setInitialRoomCode] = useState(initialRoute.roomCode);
 
   const handleBackToHome = useCallback(() => {
+    clearGameSession('sequence');
+    clearGameSession('guesswho');
     setInitialRoomCode('');
     setScreen('home');
     if (typeof window !== 'undefined' && window.location.search) {
