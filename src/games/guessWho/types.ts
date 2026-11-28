@@ -1,3 +1,5 @@
+export type GWTheme = 'people' | 'food';
+
 export type Gender = 'pria' | 'wanita';
 export type HairColor = 'hitam' | 'cokelat' | 'pirang' | 'merah' | 'putih';
 export type HairStyle = 'pendek' | 'panjang' | 'keriting' | 'botak';
@@ -26,9 +28,45 @@ export interface GWCharacter {
   traits: CharacterTraits;
 }
 
+export interface FoodTraits {
+  broth: boolean;
+  heavy: boolean;
+  cold: boolean;
+  bowl: boolean;
+  indonesian: boolean;
+  sweet: boolean;
+  savory: boolean;
+  spicy: boolean;
+  fried: boolean;
+  grilled: boolean;
+  meat: boolean;
+  chicken: boolean;
+  beef: boolean;
+  seafood: boolean;
+  noodle: boolean;
+  rice: boolean;
+  sauce: boolean;
+  breadCheese: boolean;
+}
+
+export interface GWFoodItem {
+  id: string;
+  name: string;
+  accentColor: string;
+  traits: FoodTraits;
+}
+
+export interface GWBoardItem {
+  id: string;
+  name: string;
+  theme: GWTheme;
+  character?: GWCharacter;
+  food?: GWFoodItem;
+}
+
 export interface PresetQuestion {
   id: string;
-  category: 'Aksesori' | 'Rambut & Wajah' | 'Ciri Fisik';
+  category: string;
   text: string;
 }
 
@@ -66,6 +104,7 @@ export interface GWPublicPlayer extends GWPlayer {
 
 export interface GWHostState {
   roomCode: string;
+  theme: GWTheme;
   phase: GWPhase;
   vsBot: boolean;
   players: GWPlayer[];
@@ -73,6 +112,7 @@ export interface GWHostState {
   flippedByPlayer: Record<string, string[]>;
   botCandidates: string[];
   usedPresetQuestionIds: string[];
+  askedPresetIdsByPlayer?: Record<string, string[]>;
   currentTurnIndex: number;
   turnNumber: number;
   turnStage: TurnStage;
@@ -84,6 +124,7 @@ export interface GWHostState {
 
 export interface GWSanitizedState {
   roomCode: string;
+  theme: GWTheme;
   phase: GWPhase;
   vsBot: boolean;
   players: GWPublicPlayer[];

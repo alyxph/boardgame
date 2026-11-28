@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { PlayNavigation } from './PlaySetup';
+import './sequence-room.css';
 import type { ConnectionStatus, SanitizedGameState, TeamColor } from '../types/game';
 import { TEAM_LABELS } from '../types/game';
 import {
@@ -23,24 +25,6 @@ interface WaitingRoomProps {
   onLeaveRoom: () => void;
   onBackToHome?: () => void;
 }
-
-const TEAM_STYLES: Record<TeamColor, { badge: string; dot: string; border: string }> = {
-  blue: {
-    badge: 'bg-blue-50 text-blue-800 border-blue-200',
-    dot: 'bg-[#1D63DC]',
-    border: 'border-blue-300',
-  },
-  green: {
-    badge: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    dot: 'bg-[#15803D]',
-    border: 'border-emerald-300',
-  },
-  red: {
-    badge: 'bg-red-50 text-red-800 border-red-200',
-    dot: 'bg-[#DC2626]',
-    border: 'border-red-300',
-  },
-};
 
 export function WaitingRoom({
   state,
@@ -91,289 +75,150 @@ export function WaitingRoom({
     }
   };
 
+  const connectionLabel = connectionStatus === 'connected'
+    ? 'Terhubung'
+    : connectionStatus === 'connecting' ? 'Menghubungkan' : 'Terputus';
+
+  let readiness = 'Siap dimulai.';
+  if (!isPlayerCountValid) {
+    readiness = `Menunggu pemain. Jumlah yang bisa bermain: ${VALID_PLAYER_COUNTS.join(', ')}.`;
+  } else if (!allowedTeamCounts.includes(state.teamCount)) {
+    readiness = `Untuk ${state.players.length} pemain, pilih ${allowedTeamCounts.join(' atau ')} tim.`;
+  } else if (!isBalanced) {
+    readiness = `Seimbangkan tim menjadi ${expectedPerTeam} pemain per tim.`;
+  } else if (!isHost) {
+    readiness = 'Menunggu host memulai permainan.';
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
-      <header className="bg-[#183B56] text-white border-b border-[#122D42]">
-        <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {onBackToHome ? (
-              <button
-                type="button"
-                onClick={onBackToHome}
-                title="Kembali ke Beranda"
-                className="font-bold tracking-tight text-base sm:text-lg hover:opacity-85 transition-opacity"
-              >
-                SEQUENCE
-              </button>
-            ) : (
-              <span className="font-bold tracking-tight text-base sm:text-lg">SEQUENCE</span>
-            )}
-            <span className="text-xs font-mono bg-white/15 px-2.5 py-1 rounded">
-              {state.roomCode}
+    <div className="play-page">
+      <PlayNavigation onBack={onBackToHome} />
+      <main className="play-container sequence-room-main">
+        <div className="sequence-room-grid">
+          <section className="sequence-invite" aria-labelledby="sequence-room-title">
+            <span className="sequence-connection" data-status={connectionStatus} role="status">
+              {connectionLabel}
             </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  connectionStatus === 'connected'
-                    ? 'bg-emerald-400'
-                    : connectionStatus === 'connecting'
-                      ? 'bg-amber-400'
-                      : 'bg-red-400'
-                }`}
-              />
-              {connectionStatus === 'connected'
-                ? 'Terhubung'
-                : connectionStatus === 'connecting'
-                  ? 'Menghubungkan'
-                  : 'Terputus'}
-            </span>
-            <button
-              type="button"
-              onClick={onLeaveRoom}
-              className="text-xs font-semibold px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 transition-colors"
-            >
-              {isHost ? 'Tutup Room' : 'Keluar'}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6 space-y-5">
-        {/* Kartu Kode Room & Undangan */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Kode Room
-            </p>
-            <p className="text-2xl font-bold font-mono tracking-wider text-[#183B56] mt-0.5">
-              {state.roomCode}
-            </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Bagikan kode atau link undangan agar pemain lain dapat bergabung.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => handleCopy('code')}
-              className="flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-[#183B56] hover:bg-slate-50 transition-colors"
-            >
-              {copiedField === 'code' ? 'Kode Disalin' : 'Salin Kode'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCopy('link')}
-              className="flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#183B56] text-white hover:bg-[#122D42] transition-colors"
-            >
-              {copiedField === 'link' ? 'Link Disalin' : 'Salin Link Undangan'}
-            </button>
-          </div>
-        </section>
-
-        {/* Pengaturan Tim & Mode */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-[#183B56]">
-                Pengaturan Tim ({state.players.length}/12 Pemain)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {state.teamCount} Tim — Syarat menang:{' '}
-                <strong>{state.targetSequences} Sequence</strong>. Urutan giliran tim akan
-                disusun selang-seling secara otomatis.
-              </p>
+            <h1 className="sequence-invite-heading" id="sequence-room-title">Ruang tunggu Sequence</h1>
+            <div className="mt-4">
+              <p className="sequence-invite-caption">Kode room</p>
+              <strong className="sequence-room-code">{state.roomCode}</strong>
             </div>
+            <div className="sequence-invite-actions">
+              <button className="sequence-copy-code" type="button" onClick={() => handleCopy('code')}>
+                {copiedField === 'code' ? 'Kode disalin' : 'Salin kode'}
+              </button>
+              <button className="sequence-copy-link" type="button" onClick={() => handleCopy('link')}>
+                {copiedField === 'link' ? 'Link disalin' : 'Salin link undangan'}
+              </button>
+            </div>
+            <div className="sequence-invite-footer">
+              <button type="button" onClick={onLeaveRoom}>{isHost ? 'Tutup Room' : 'Keluar dari Room'}</button>
+            </div>
+          </section>
+
+          <section className="sequence-roster" aria-labelledby="sequence-roster-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <h2 className="sequence-roster-title" id="sequence-roster-title">Pemain &amp; tim</h2>
+              <span className="sequence-player-count">{state.players.length} / 12 pemain</span>
+            </div>
+            <p className="sequence-roster-note">{state.teamCount} tim · Target {state.targetSequences} Sequence</p>
 
             {isHost && (
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => onSetTeamCount(2)}
-                    className={[
-                      'px-3 py-1.5 transition-colors',
-                      state.teamCount === 2
-                        ? 'bg-[#183B56] text-white'
-                        : 'bg-white text-slate-600 hover:bg-slate-50',
-                    ].join(' ')}
-                  >
-                    2 Tim
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetTeamCount(3)}
-                    className={[
-                      'px-3 py-1.5 border-l border-slate-300 transition-colors',
-                      state.teamCount === 3
-                        ? 'bg-[#183B56] text-white'
-                        : 'bg-white text-slate-600 hover:bg-slate-50',
-                    ].join(' ')}
-                  >
-                    3 Tim
-                  </button>
+              <div className="sequence-room-tools">
+                <div role="group" className="sequence-team-switch" aria-label="Jumlah tim">
+                  {([2, 3] as const).map((teamCount) => (
+                    <button
+                      key={teamCount}
+                      type="button"
+                      aria-pressed={state.teamCount === teamCount}
+                      onClick={() => onSetTeamCount(teamCount)}
+                    >
+                      {teamCount} tim
+                    </button>
+                  ))}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onAutoBalance}
-                  className="min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-[#183B56] hover:bg-slate-50 transition-colors"
-                >
-                  Seimbangkan Tim
-                </button>
-
+                <button type="button" onClick={onAutoBalance}>Seimbangkan tim</button>
                 <button
                   type="button"
                   onClick={onAddBot}
                   disabled={botCount >= MAX_BOTS || state.players.length >= 12}
-                  className="min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#183B56] text-[#183B56] hover:bg-slate-50 disabled:border-slate-200 disabled:text-slate-400 transition-colors"
                 >
-                  + Tambah Bot ({botCount}/{MAX_BOTS})
+                  Tambah bot ({botCount}/{MAX_BOTS})
                 </button>
               </div>
             )}
-          </div>
 
-          {/* Daftar Kolom Tim */}
-          <div
-            className={`grid gap-3 ${
-              state.teamCount === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
-            }`}
-          >
-            {teams.map((team) => {
-              const members = state.players.filter((p) => p.team === team);
-              const style = TEAM_STYLES[team];
-              const isMyTeam = myPlayer?.team === team;
-
-              return (
-                <div
-                  key={team}
-                  className={`rounded-lg border p-3.5 bg-slate-50/70 ${
-                    isMyTeam ? style.border : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="inline-flex items-center gap-2 text-xs font-bold text-[#183B56]">
-                      <span className={`w-3 h-3 rounded-full ${style.dot}`} />
-                      {TEAM_LABELS[team]} ({members.length})
-                    </span>
-                    {!isMyTeam && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectTeam(team)}
-                        className="text-[11px] font-semibold text-[#183B56] hover:underline"
-                      >
-                        Pindah ke sini
-                      </button>
-                    )}
-                  </div>
-
-                  {members.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic py-2">Belum ada pemain</p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {members.map((player) => (
-                        <li
-                          key={player.id}
-                          className="flex items-center justify-between bg-white rounded-md border border-slate-200 px-2.5 py-1.5 text-xs"
+            <div className="sequence-team-list mt-3">
+              {teams.map((team) => {
+                const members = state.players.filter((player) => player.team === team);
+                const isMyTeam = myPlayer?.team === team;
+                return (
+                  <section key={team} className="sequence-team" data-team={team} data-mine={isMyTeam || undefined}>
+                    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+                      <h3 className="sequence-team-title">{TEAM_LABELS[team]} <span className="font-medium">({members.length})</span></h3>
+                      {!isMyTeam && (
+                        <button
+                          className="sequence-team-change"
+                          type="button"
+                          aria-label={`Pindah ke ${TEAM_LABELS[team]}`}
+                          onClick={() => onSelectTeam(team)}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                player.connected ? 'bg-emerald-500' : 'bg-slate-300'
-                              }`}
-                              title={player.connected ? 'Terhubung' : 'Terputus'}
-                            />
-                            <span className="font-medium text-[#183B56] truncate">
+                          Pindah tim
+                        </button>
+                      )}
+                    </div>
+
+                    {members.length === 0 ? (
+                      <p className="sequence-roster-note mb-1">Belum ada pemain</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1">
+                        {members.map((player) => (
+                          <li className="sequence-team-player" key={player.id}>
+                            <span className="min-w-0 truncate" title={player.name}>
                               {player.name}
-                              {player.id === state.myPlayerId ? ' (Anda)' : ''}
+                              {player.id === state.myPlayerId && ' (Anda)'}
                             </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {player.isHost && (
-                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                                Host
-                              </span>
-                            )}
-                            {player.isBot && (
-                              <>
-                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-[#183B56]">
-                                  Bot
-                                </span>
-                                {isHost && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onRemoveBot(player.id)}
-                                    className="text-[11px] font-semibold text-red-700 hover:underline px-1"
-                                  >
-                                    Hapus
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {errorMessage && (
-            <div
-              role="alert"
-              className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 font-medium"
-            >
-              {errorMessage}
+                            <div className="flex shrink-0 items-center gap-1">
+                              {player.isHost && <span className="sequence-role">Host</span>}
+                              {player.isBot && <span className="sequence-role">Bot</span>}
+                              {!player.connected && <span className="sequence-role">Terputus</span>}
+                              {isHost && player.isBot && (
+                                <button
+                                  type="button"
+                                  className="min-h-11 px-1 font-semibold text-red-800 hover:underline"
+                                  aria-label={`Hapus bot ${player.name}`}
+                                  onClick={() => onRemoveBot(player.id)}
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
             </div>
-          )}
 
-          {/* Status Kesiapan & Tombol Mulai */}
-          <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="text-xs text-slate-600">
-              {!isPlayerCountValid ? (
-                <span>
-                  Menunggu pemain. Jumlah valid:{' '}
-                  <strong>2, 3, 4, 6, 8, 9, 10, atau 12 pemain</strong>.
-                </span>
-              ) : !allowedTeamCounts.includes(state.teamCount) ? (
-                <span className="text-amber-700 font-medium">
-                  Untuk {state.players.length} pemain, pilih mode{' '}
-                  {allowedTeamCounts.join(' atau ')} tim.
-                </span>
-              ) : !isBalanced ? (
-                <span className="text-amber-700 font-medium">
-                  Jumlah anggota tiap tim belum seimbang (harus {expectedPerTeam} pemain per
-                  tim).
-                </span>
-              ) : (
-                <span className="text-emerald-700 font-medium">
-                  Siap dimulai! ({state.players.length} pemain, {state.teamCount} tim)
-                </span>
+            {errorMessage && (
+              <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+                {errorMessage}
+              </p>
+            )}
+
+            <div className="sequence-room-footer">
+              <p className="sequence-room-status" role="status" data-ready={canStart}>{readiness}</p>
+              {isHost && (
+                <button type="button" className="play-action" disabled={!canStart} onClick={onStartGame}>
+                  Mulai Permainan
+                </button>
               )}
             </div>
-
-            {isHost ? (
-              <button
-                type="button"
-                disabled={!canStart}
-                onClick={onStartGame}
-                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg bg-[#183B56] hover:bg-[#122D42] disabled:bg-slate-300 text-white text-sm font-semibold transition-colors"
-              >
-                Mulai Permainan
-              </button>
-            ) : (
-              <span className="text-xs font-medium text-slate-500">
-                Menunggu Host memulai permainan...
-              </span>
-            )}
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
     </div>
   );

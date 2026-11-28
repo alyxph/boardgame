@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ModePicker, PlaySetup } from '../../components/PlaySetup';
+import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
 import type { ConnectionStatus } from '../../types/game';
 import { getOrCreatePlayerId, setSessionPlayerId } from '../../network/roomCode';
 import {
@@ -49,6 +51,7 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
   const [targetScore, setTargetScore] = useState<number>(100);
 
   const [gameState, setGameState] = useState<DominoSanitizedState | null>(null);
+  useGameGuideOnStart(gameState?.phase === 'playing' || gameState?.phase === 'round_over');
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
@@ -334,268 +337,212 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
   // 1. Layar Lobby Domino
   if (!gameState) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
-        <header className="bg-[#183B56] text-white border-b border-[#122D42]">
-          <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+      <PlaySetup game="domino" onBack={handleGoHome}>
+        {hostClosedInfo && (
+          <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-4 text-xs sm:text-sm text-red-800 space-y-2">
+            <p className="font-semibold">{hostClosedInfo.reason}</p>
+            {hostClosedInfo.canRetry && (
               <button
                 type="button"
-                onClick={handleGoHome}
-                className="text-xs font-semibold px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 transition-colors"
+                onClick={handleManualReconnect}
+                className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold"
               >
-                ← Beranda
+                Coba Sambung Ulang
               </button>
-              <div>
-                <h1 className="text-base sm:text-lg font-bold tracking-tight">DOMINO</h1>
-                <p className="text-[11px] text-slate-300">
-                  Double-Six • Solo (2–4 Pemain) & Tim 2 vs 2
-                </p>
-              </div>
-            </div>
+            )}
           </div>
-        </header>
+        )}
+          <ModePicker
+            value={lobbyMode}
+            disabled={connectionStatus === 'connecting'}
+            onChange={(mode) => {
+              setLobbyMode(mode);
+              setErrorMessage(null);
+            }}
+          />
+        <form
+          onSubmit={
+            lobbyMode === 'bot'
+              ? handleStartBotMatch
+              : lobbyMode === 'create'
+                ? handleCreateRoom
+                : handleJoinRoom
+          }
+          className="setup-form"
+        >
+          <div>
+            <label
+              htmlFor="domino-player-name"
+              className="setup-field-label"
+            >
+              Nama Pemain
+            </label>
+            <input
+              id="domino-player-name"
+              type="text"
+              value={playerName}
+              onChange={(e) => setPlayerName(e.target.value)}
+              maxLength={20}
+              placeholder={lobbyMode === 'bot' ? 'Misal: Andi (opsional)' : 'Masukkan nama Anda'}
+              className="setup-field"
+            />
+          </div>
 
-        <main className="flex-1 max-w-lg w-full mx-auto px-4 py-6 sm:py-8 space-y-5">
-          {hostClosedInfo && (
-            <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-xs sm:text-sm text-red-800 space-y-2">
-              <p className="font-semibold">{hostClosedInfo.reason}</p>
-              {hostClosedInfo.canRetry && (
-                <button
-                  type="button"
-                  onClick={handleManualReconnect}
-                  className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold"
-                >
-                  Coba Sambung Ulang
-                </button>
-              )}
+          {lobbyMode === 'join' ? (
+            <div>
+              <label
+                htmlFor="domino-room-code"
+                className="setup-field-label"
+              >
+                Kode Room Domino
+              </label>
+              <input
+                id="domino-room-code"
+                type="text"
+                value={roomCodeInput}
+                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                placeholder="Contoh: DOM-4821"
+                className="setup-field font-mono uppercase"
+              />
             </div>
+          ) : (
+            <>
+              {/* Pilih Mode Solo atau Tim 2 vs 2 */}
+              <div>
+                <span className="setup-field-label">
+                  Mode Permainan
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-choice
+                    aria-pressed={selectedMode === 'solo'}
+                    onClick={() => setSelectedMode('solo')}
+                    className={[
+                      'rounded-xl border p-3 text-left transition-colors',
+                      selectedMode === 'solo'
+                        ? 'border-[#183B56] bg-[#183B56] text-white'
+                        : 'border-slate-200 bg-slate-50 text-[#183B56] hover:bg-slate-100',
+                    ].join(' ')}
+                  >
+                    <p className="text-xs sm:text-sm font-extrabold">Solo (Individu)</p>
+                    <p
+                      className={`text-[11px] mt-0.5 ${
+                        selectedMode === 'solo' ? 'text-slate-200' : 'text-slate-500'
+                      }`}
+                    >
+                      2–4 pemain bebas
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-choice
+                    aria-pressed={selectedMode === 'team2v2'}
+                    onClick={() => setSelectedMode('team2v2')}
+                    className={[
+                      'rounded-xl border p-3 text-left transition-colors',
+                      selectedMode === 'team2v2'
+                        ? 'border-[#183B56] bg-[#183B56] text-white'
+                        : 'border-slate-200 bg-slate-50 text-[#183B56] hover:bg-slate-100',
+                    ].join(' ')}
+                  >
+                    <p className="text-xs sm:text-sm font-extrabold">Tim 2 vs 2</p>
+                    <p
+                      className={`text-[11px] mt-0.5 ${
+                        selectedMode === 'team2v2' ? 'text-slate-200' : 'text-slate-500'
+                      }`}
+                    >
+                      Tim Biru vs Tim Hijau
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {lobbyMode === 'bot' && selectedMode === 'solo' && (
+                <div>
+                  <span className="setup-field-label">
+                    Jumlah Pemain (Anda + Bot)
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[2, 3, 4].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        data-choice
+                        aria-pressed={soloPlayerCount === cnt}
+                        onClick={() => setSoloPlayerCount(cnt)}
+                        className={[
+                          'py-2 rounded-xl border text-xs font-bold transition-colors',
+                          soloPlayerCount === cnt
+                            ? 'bg-[#183B56] border-[#183B56] text-white'
+                            : 'bg-white border-slate-300 text-[#183B56] hover:bg-slate-50',
+                        ].join(' ')}
+                      >
+                        {cnt} Pemain
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <span className="setup-field-label">
+                  Target Poin Menang
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {TARGET_SCORE_OPTIONS.map((scoreOpt) => (
+                    <button
+                      key={scoreOpt}
+                      type="button"
+                      data-choice
+                      aria-pressed={targetScore === scoreOpt}
+                      onClick={() => setTargetScore(scoreOpt)}
+                      className={[
+                        'py-2 rounded-xl border text-xs font-bold transition-colors',
+                        targetScore === scoreOpt
+                          ? 'bg-[#183B56] border-[#183B56] text-white'
+                          : 'bg-white border-slate-300 text-[#183B56] hover:bg-slate-50',
+                      ].join(' ')}
+                    >
+                      {scoreOpt === 1 ? '1 Ronde' : `${scoreOpt} Poin`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
           )}
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50">
-              {(
-                [
-                  { id: 'bot', label: 'Main vs Bot' },
-                  { id: 'create', label: 'Buat Room' },
-                  { id: 'join', label: 'Gabung Room' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setLobbyMode(tab.id);
-                    setErrorMessage(null);
-                  }}
-                  className={[
-                    'py-3 text-xs sm:text-sm font-bold border-b-2 transition-colors',
-                    lobbyMode === tab.id
-                      ? 'border-[#183B56] text-[#183B56] bg-white'
-                      : 'border-transparent text-slate-500 hover:text-[#183B56]',
-                  ].join(' ')}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <form
-              onSubmit={
-                lobbyMode === 'bot'
-                  ? handleStartBotMatch
-                  : lobbyMode === 'create'
-                    ? handleCreateRoom
-                    : handleJoinRoom
-              }
-              className="p-5 space-y-4"
+          {errorMessage && (
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-medium"
             >
-              <div>
-                <label
-                  htmlFor="domino-player-name"
-                  className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5"
-                >
-                  Nama Pemain
-                </label>
-                <input
-                  id="domino-player-name"
-                  type="text"
-                  value={playerName}
-                  onChange={(e) => setPlayerName(e.target.value)}
-                  maxLength={20}
-                  placeholder={lobbyMode === 'bot' ? 'Misal: Andi (opsional)' : 'Masukkan nama Anda'}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#183B56] focus:outline-none focus:ring-2 focus:ring-[#183B56]"
-                />
-              </div>
+              {errorMessage}
+            </p>
+          )}
 
-              {lobbyMode === 'join' ? (
-                <div>
-                  <label
-                    htmlFor="domino-room-code"
-                    className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5"
-                  >
-                    Kode Room Domino
-                  </label>
-                  <input
-                    id="domino-room-code"
-                    type="text"
-                    value={roomCodeInput}
-                    onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                    placeholder="Contoh: DOM-4821"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase text-[#183B56] focus:outline-none focus:ring-2 focus:ring-[#183B56]"
-                  />
-                </div>
-              ) : (
-                <>
-                  {/* Pilih Mode Solo atau Tim 2 vs 2 */}
-                  <div>
-                    <span className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                      Mode Permainan
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMode('solo')}
-                        className={[
-                          'rounded-xl border p-3 text-left transition-colors',
-                          selectedMode === 'solo'
-                            ? 'border-[#183B56] bg-[#183B56] text-white'
-                            : 'border-slate-200 bg-slate-50 text-[#183B56] hover:bg-slate-100',
-                        ].join(' ')}
-                      >
-                        <p className="text-xs sm:text-sm font-extrabold">Solo (Individu)</p>
-                        <p
-                          className={`text-[11px] mt-0.5 ${
-                            selectedMode === 'solo' ? 'text-slate-200' : 'text-slate-500'
-                          }`}
-                        >
-                          2–4 pemain bebas
-                        </p>
-                      </button>
+          {connectionStatus === 'connecting' && (
+            <p className="text-xs text-slate-600 font-medium text-center">
+              {statusDetail || 'Menghubungkan...'}
+            </p>
+          )}
 
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMode('team2v2')}
-                        className={[
-                          'rounded-xl border p-3 text-left transition-colors',
-                          selectedMode === 'team2v2'
-                            ? 'border-[#183B56] bg-[#183B56] text-white'
-                            : 'border-slate-200 bg-slate-50 text-[#183B56] hover:bg-slate-100',
-                        ].join(' ')}
-                      >
-                        <p className="text-xs sm:text-sm font-extrabold">Tim 2 vs 2</p>
-                        <p
-                          className={`text-[11px] mt-0.5 ${
-                            selectedMode === 'team2v2' ? 'text-slate-200' : 'text-slate-500'
-                          }`}
-                        >
-                          Tim Biru vs Tim Hijau
-                        </p>
-                      </button>
-                    </div>
-                  </div>
-
-                  {lobbyMode === 'bot' && selectedMode === 'solo' && (
-                    <div>
-                      <span className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                        Jumlah Pemain (Anda + Bot)
-                      </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[2, 3, 4].map((cnt) => (
-                          <button
-                            key={cnt}
-                            type="button"
-                            onClick={() => setSoloPlayerCount(cnt)}
-                            className={[
-                              'py-2 rounded-xl border text-xs font-bold transition-colors',
-                              soloPlayerCount === cnt
-                                ? 'bg-[#183B56] border-[#183B56] text-white'
-                                : 'bg-white border-slate-300 text-[#183B56] hover:bg-slate-50',
-                            ].join(' ')}
-                          >
-                            {cnt} Pemain
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <span className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                      Target Poin Menang
-                    </span>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {TARGET_SCORE_OPTIONS.map((scoreOpt) => (
-                        <button
-                          key={scoreOpt}
-                          type="button"
-                          onClick={() => setTargetScore(scoreOpt)}
-                          className={[
-                            'py-2 rounded-xl border text-xs font-bold transition-colors',
-                            targetScore === scoreOpt
-                              ? 'bg-[#183B56] border-[#183B56] text-white'
-                              : 'bg-white border-slate-300 text-[#183B56] hover:bg-slate-50',
-                          ].join(' ')}
-                        >
-                          {scoreOpt === 1 ? '1 Ronde' : `${scoreOpt} Poin`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {errorMessage && (
-                <p
-                  role="alert"
-                  className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-medium"
-                >
-                  {errorMessage}
-                </p>
-              )}
-
-              {connectionStatus === 'connecting' && (
-                <p className="text-xs text-slate-600 font-medium text-center">
-                  {statusDetail || 'Menghubungkan...'}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={connectionStatus === 'connecting'}
-                className="w-full min-h-[44px] rounded-xl bg-[#183B56] hover:bg-[#122D42] disabled:opacity-60 text-white text-sm font-bold py-2.5 px-4 transition-colors"
-              >
-                {lobbyMode === 'bot'
-                  ? selectedMode === 'team2v2'
-                    ? 'Mulai Tim 2 vs 2 (vs Bot)'
-                    : `Mulai Solo (${soloPlayerCount} Pemain)`
-                  : lobbyMode === 'create'
-                    ? 'Buat Room Domino'
-                    : 'Gabung ke Room'}
-              </button>
-            </form>
-          </div>
-
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-2">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-[#183B56]">
-              Ringkasan Aturan Domino
-            </h2>
-            <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
-              <li>
-                Menggunakan <strong>28 kartu Double-Six</strong> (<code>[0|0]</code> sampai{' '}
-                <code>[6|6]</code>). Setiap pemain mendapat 7 kartu di awal ronde.
-              </li>
-              <li>
-                <strong>Solo (2–4 Pemain):</strong> Pemain pertama yang kartunya habis (atau punya
-                sisa bulatan terkecil saat Deadlock) mendapat poin sebesar total bulatan lawan.
-              </li>
-              <li>
-                <strong>Tim 2 vs 2:</strong> Tim Biru vs Tim Hijau duduk berselang-seling. Poin
-                kemenangan ronde dihitung untuk skor tim dari sisa bulatan kedua pemain tim lawan.
-              </li>
-            </ul>
-          </section>
-        </main>
-      </div>
+          <button
+            type="submit"
+            disabled={connectionStatus === 'connecting'}
+            className="play-action"
+          >
+            {lobbyMode === 'bot'
+              ? selectedMode === 'team2v2'
+                ? 'Mulai Tim 2 vs 2 (vs Bot)'
+                : `Mulai Solo (${soloPlayerCount} Pemain)`
+              : lobbyMode === 'create'
+                ? 'Buat Room Domino'
+                : 'Gabung ke Room'}
+          </button>
+        </form>
+      </PlaySetup>
     );
   }
 
@@ -609,7 +556,7 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
     const shareUrl = buildDominoShareUrl(gameState.roomCode);
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
+      <div className="play-page room-page flex flex-col">
         <header className="bg-[#183B56] text-white border-b border-[#122D42]">
           <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -631,6 +578,7 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
             >
               {role === 'host' ? 'Tutup Room' : 'Keluar'}
             </button>
+            <GameGuideButton />
           </div>
         </header>
 
@@ -989,6 +937,7 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
             >
               Info
             </button>
+            <GameGuideButton className="hidden lg:inline-flex" />
 
             <button
               type="button"
@@ -1077,7 +1026,10 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
                 Tutup
               </button>
             </div>
-            <div className="p-3 overflow-y-auto">{scoreboardPanel}</div>
+            <div className="space-y-3 overflow-y-auto p-3">
+              <GameGuideButton inInfo className="w-full" />
+              {scoreboardPanel}
+            </div>
           </div>
         </div>
       )}

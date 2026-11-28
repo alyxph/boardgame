@@ -133,14 +133,14 @@ export function MarrakechBoard({
     };
   }, [state.assam, state.lastRollEvent]);
 
-  // Highlight klaster sewa BFS selama 1.8 detik setiap kali terjadi sewa
+  // Highlight klaster sewa BFS selama 3.5 detik setiap kali terjadi sewa
   useEffect(() => {
     if (!state.lastRentEvent) return;
     const evId = state.lastRentEvent.eventId;
     setHighlightedRentEventId(evId);
     const timer = setTimeout(() => {
       setHighlightedRentEventId((cur) => (cur === evId ? null : cur));
-    }, 1800);
+    }, 3500);
     return () => clearTimeout(timer);
   }, [state.lastRentEvent]);
 
@@ -201,7 +201,7 @@ export function MarrakechBoard({
       : null;
 
   return (
-    <div className="relative w-full max-w-[490px] lg:max-w-[540px] aspect-square mx-auto bg-[#EFE6D5] rounded-2xl border-2 border-[#C8B496] shadow-md select-none">
+    <div className="relative h-full w-auto max-w-full max-h-[min(100%,460px)] lg:w-full lg:h-auto lg:max-w-[540px] lg:max-h-none aspect-square mx-auto bg-[#EFE6D5] rounded-2xl border-2 border-[#C8B496] shadow-md select-none">
       {/* SVG jalur lengkung pembalik arah di tepi papan */}
       <svg
         viewBox="0 0 900 900"
@@ -334,10 +334,16 @@ export function MarrakechBoard({
       {activeRentBadge && (
         <div
           role="status"
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-[#183B56] text-white text-xs font-extrabold shadow-lg border border-amber-300 whitespace-nowrap"
+          className={[
+            'absolute top-2.5 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full text-white text-[11px] sm:text-xs font-extrabold shadow-lg border whitespace-nowrap max-w-[92%] truncate',
+            activeRentBadge.bankrupted
+              ? 'bg-red-700 border-red-200'
+              : 'bg-[#183B56] border-amber-300',
+          ].join(' ')}
         >
-          Sewa: {activeRentBadge.payerName} bayar {activeRentBadge.amountPaid} Dirham ke{' '}
-          {activeRentBadge.receiverName}
+          {activeRentBadge.bankrupted
+            ? `${activeRentBadge.payerName} BANGKRUT! Bayar sisa ${activeRentBadge.amountPaid}/${activeRentBadge.amountDue} Dirham ke ${activeRentBadge.receiverName}`
+            : `Menginjak karpet ${activeRentBadge.receiverName}: ${activeRentBadge.payerName} bayar ${activeRentBadge.amountPaid} Dirham`}
         </div>
       )}
     </div>

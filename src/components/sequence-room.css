@@ -1,0 +1,80 @@
+.sequence-room-main {
+  max-width: 65rem;
+  padding-block: clamp(1rem, 4vw, 2.5rem);
+}
+
+.sequence-room-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .86fr) minmax(0, 1.3fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.sequence-invite, .sequence-roster {
+  border-radius: 1.35rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+}
+
+.sequence-invite {
+  position: relative;
+  overflow: hidden;
+  color: #f8f7ef;
+  background: radial-gradient(ellipse at top right, #396353, transparent 78%), #122e27;
+}
+
+.sequence-invite-heading {
+  margin-top: .55rem;
+  font: 500 clamp(1.85rem, 4.6vw, 2.65rem)/1.05 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.04em;
+}
+
+.sequence-invite-caption { color: #deebe2; font-size: .875rem; line-height: 1.5; }
+.sequence-room-code { display: block; margin-block: .2rem .7rem; color: #ffcc91; font: 750 clamp(1.65rem, 4vw, 2.1rem)/1.15 ui-monospace, monospace; letter-spacing: .05em; }
+.sequence-connection { display: inline-flex; width: fit-content; padding: .2rem .55rem; border: 1px solid #d9f3e352; border-radius: 5rem; background: #d9f3e31c; font-size: .8rem; font-weight: 700; }
+.sequence-connection[data-status='connecting'] { color: #ffdc9e; }
+.sequence-connection[data-status='disconnected'] { color: #ffd7d0; }
+.sequence-invite-actions { display: grid; grid-template-columns: 1fr 1.2fr; gap: .5rem; }
+.sequence-invite-actions button { min-height: 2.75rem; padding: .35rem .5rem; border-radius: .65rem; font-size: .875rem; font-weight: 750; }
+.sequence-copy-code { border: 1px solid #d9f3e37a; color: #f4f8f1; }
+.sequence-copy-code:hover { background: #e0f9ea29; }
+.sequence-copy-link { background: #f3bc78; color: #293321; }
+.sequence-copy-link:hover { background: #ffd096; }
+.sequence-invite-footer { display: flex; justify-content: flex-end; margin-top: .7rem; }
+.sequence-invite-footer button { min-height: 2.75rem; padding-inline: .35rem; color: #e3eee6; font-size: .875rem; text-decoration: underline; text-underline-offset: .18em; }
+.sequence-invite button:focus-visible { outline-color: #ffcc91; }
+
+.sequence-roster { border: 1px solid var(--play-line); background: #fffefa; box-shadow: 0 6px 22px #2f39210b; }
+.sequence-roster-title { font-size: 1.35rem; font-weight: 800; line-height: 1.2; letter-spacing: -.035em; }
+.sequence-player-count { white-space: nowrap; color: var(--play-muted); font-size: .875rem; font-weight: 700; }
+.sequence-roster-note { margin-top: .25rem; color: var(--play-muted); font-size: .875rem; }
+.sequence-room-tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .9rem; }
+.sequence-room-tools button, .sequence-team-change { min-height: 2.75rem; padding: .35rem .6rem; border: 1px solid #cbd5cd; border-radius: .55rem; font-size: .875rem; font-weight: 700; text-align: center; }
+.sequence-room-tools button:hover:not(:disabled), .sequence-team-change:hover { background: #ebf2eb; }
+.sequence-room-tools button[aria-pressed='true'] { border-color: var(--play-green); background: var(--play-green); color: white; }
+.sequence-room-tools button:disabled { opacity: .5; }
+.sequence-team-switch { display: flex; gap: .25rem; }
+
+.sequence-team-list { display: grid; gap: .65rem; }
+.sequence-team {
+  min-width: 0;
+  padding: .65rem .75rem;
+  border: 1px solid var(--play-line);
+  border-left: 3px solid var(--team-accent);
+  border-radius: .7rem;
+  background: #f8f8f2;
+}
+.sequence-team[data-team='blue'] { --team-accent: #3968a6; }
+.sequence-team[data-team='green'] { --team-accent: #32805a; }
+.sequence-team[data-team='red'] { --team-accent: #b2484b; }
+.sequence-team[data-mine] { background: #edf4ed; }
+.sequence-team-title { font-size: 1rem; font-weight: 800; }
+.sequence-team-player { display: flex; align-items: center; justify-content: space-between; gap: .45rem; min-height: 2.65rem; padding: .2rem .5rem; border-radius: .5rem; background: #fffefa; font-size: .9rem; }
+.sequence-team-change { flex-shrink: 0; color: var(--play-green); }
+.sequence-role { padding: .14rem .4rem; border-radius: .35rem; background: #e9eee7; color: #3f584b; font-size: .75rem; font-weight: 750; }
+.sequence-room-footer { display: grid; gap: .65rem; margin-top: .85rem; padding-top: .85rem; border-top: 1px solid var(--play-line); }
+.sequence-room-status { color: var(--play-muted); font-size: .875rem; line-height: 1.45; }
+.sequence-room-status[data-ready='true'] { color: #256344; font-weight: 750; }
+
+@media (max-width: 48rem) {
+  .sequence-room-grid { grid-template-columns: 1fr; max-width: 36rem; margin-inline: auto; }
+}

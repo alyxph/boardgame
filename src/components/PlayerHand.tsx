@@ -105,6 +105,50 @@ export function PlayerHand({
       aria-label="Kartu di tangan Anda"
       className={`relative z-20 shrink-0 overflow-visible bg-white ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] lg:rounded-xl lg:border lg:p-4 lg:shadow-xs`}
     >
+      {/* Info kartu terpilih & tombol aksi mengambang di HP agar tinggi panel kartu tetap stabil dan papan tidak mengecil */}
+      {showSecondaryRow && (
+        <div className="pointer-events-none absolute bottom-full left-2 right-2 mb-1.5 z-30 flex items-center justify-center lg:pointer-events-auto lg:static lg:mt-1.5 lg:mb-0">
+          <div className="pointer-events-auto inline-flex items-center justify-center flex-wrap gap-1.5 max-w-full rounded-xl bg-white/95 backdrop-blur-xs border border-slate-200 px-2.5 py-1 shadow-md lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:p-0 lg:shadow-none">
+            {selectedCard && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 text-white text-[11px] font-bold shrink-0">
+                {formatCardLabel(selectedCard)}
+                {isTwoEyedJack(selectedCard)
+                  ? ' Wild'
+                  : isOneEyedJack(selectedCard)
+                    ? ' Cabut'
+                    : ''}
+              </span>
+            )}
+
+            {helperText && (
+              <p className="text-[11px] sm:text-xs font-medium text-slate-700 text-center">
+                {helperText}
+              </p>
+            )}
+
+            {canExchangeDead && deadCardToExchange && (
+              <button
+                type="button"
+                onClick={() => onExchangeDeadCard(deadCardToExchange.id)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] sm:text-xs font-semibold transition-colors"
+              >
+                Tukar Dead ({formatCardLabel(deadCardToExchange)})
+              </button>
+            )}
+
+            {canPass && (
+              <button
+                type="button"
+                onClick={onPassTurn}
+                className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-semibold transition-colors"
+              >
+                Lewati Giliran
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Baris 1: Skor di pinggir kiri, giliran di tengah, tombol perbesar di kanan */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 min-h-[28px]">
         <div className="flex items-center gap-1 justify-self-start lg:hidden">
@@ -167,81 +211,41 @@ export function PlayerHand({
         </div>
       </div>
 
-      {/* Baris 2: Info kartu terpilih, panduan singkat di tengah & tombol aksi */}
-      {showSecondaryRow && (
-        <div className="mt-1 flex items-center justify-center flex-wrap gap-1.5 min-h-[18px]">
-          {selectedCard && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 text-white text-[11px] font-bold shrink-0">
-              {formatCardLabel(selectedCard)}
-              {isTwoEyedJack(selectedCard)
-                ? ' Wild'
-                : isOneEyedJack(selectedCard)
-                  ? ' Cabut'
-                  : ''}
-            </span>
-          )}
+      {/* Kipas kartu melengkung seperti memegang kartu asli; kartu terpilih timbul tegak di depan */}
+        <div className="relative flex items-end justify-center pt-5 pb-4 sm:pt-5 sm:pb-5 overflow-visible min-h-[132px] sm:min-h-[154px]">
+          {hand.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4">Tidak ada kartu di tangan.</p>
+          ) : (
+            hand.map((card, index) => {
+              const dead = isDeadCard(board, card);
+              const selected = selectedCardId === card.id;
+              const offset = index - mid;
+              const angle = offset * stepDeg;
+              const arcY = offset * offset * (total >= 6 ? 2.2 : 2.8);
 
-          {helperText && (
-            <p className="text-[11px] sm:text-xs text-slate-600 text-center">{helperText}</p>
-          )}
-
-          {canExchangeDead && deadCardToExchange && (
-            <button
-              type="button"
-              onClick={() => onExchangeDeadCard(deadCardToExchange.id)}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] sm:text-xs font-semibold transition-colors"
-            >
-              Tukar Dead ({formatCardLabel(deadCardToExchange)})
-            </button>
-          )}
-
-          {canPass && (
-            <button
-              type="button"
-              onClick={onPassTurn}
-              className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-semibold transition-colors"
-            >
-              Lewati Giliran
-            </button>
+              return (
+                <CardView
+                  key={card.id}
+                  card={card}
+                  selected={selected}
+                  isDead={dead}
+                  onClick={() => onSelectCard(selected ? null : card.id)}
+                  className={[
+                    'transition-all duration-200 ease-out origin-[50%_85%]',
+                    index > 0 ? overlapClass : '',
+                    !selected ? 'hover:brightness-[1.01]' : '',
+                  ].join(' ')}
+                  style={{
+                    transform: selected
+                        ? 'translateY(-20px) rotate(0deg) scale(1.13)'
+                        : `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
+                    zIndex: selected ? 40 : index + 1,
+                  }}
+                />
+              );
+            })
           )}
         </div>
-      )}
-
-      {/* Kipas kartu melengkung seperti memegang kartu asli; kartu terpilih timbul tegak di depan */}
-      <div className="relative flex items-end justify-center pt-4 pb-5 sm:pt-5 sm:pb-5 overflow-visible min-h-[132px] sm:min-h-[154px]">
-        {hand.length === 0 ? (
-          <p className="text-xs text-slate-400 py-4">Tidak ada kartu di tangan.</p>
-        ) : (
-          hand.map((card, index) => {
-            const dead = isDeadCard(board, card);
-            const selected = selectedCardId === card.id;
-            const offset = index - mid;
-            const angle = offset * stepDeg;
-            const arcY = offset * offset * (total >= 6 ? 2.2 : 2.8);
-
-            return (
-              <CardView
-                key={card.id}
-                card={card}
-                selected={selected}
-                isDead={dead}
-                onClick={() => onSelectCard(selected ? null : card.id)}
-                className={[
-                  'transition-all duration-200 ease-out origin-[50%_85%]',
-                  index > 0 ? overlapClass : '',
-                  !selected ? 'hover:brightness-[1.01]' : '',
-                ].join(' ')}
-                style={{
-                  transform: selected
-                    ? 'translateY(-34px) rotate(0deg) scale(1.16)'
-                    : `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
-                  zIndex: selected ? 40 : index + 1,
-                }}
-              />
-            );
-          })
-        )}
-      </div>
     </section>
   );
 }

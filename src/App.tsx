@@ -1,14 +1,22 @@
 import { useCallback, useMemo, useState } from 'react';
 import { HomeScreen, type SelectedGame } from './components/HomeScreen';
+import { GameGuideProvider } from './components/GameGuide';
 import { SequenceApp } from './games/sequence/SequenceApp';
 import { GuessWhoApp } from './games/guessWho/GuessWhoApp';
 import { DominoApp } from './games/domino/DominoApp';
-import { MarrakechApp } from './games/marrakech/MarrakechApp';
+import { QuoridorApp } from './games/quoridor/QuoridorApp';
 import { normalizeRoomCode } from './network/roomCode';
 import { normalizeGWRoomCode } from './games/guessWho/peerHost';
 import { normalizeDominoRoomCode } from './games/domino/peerHost';
-import { normalizeMRKRoomCode } from './games/marrakech/p2pManager';
+import { normalizeQRDRoomCode } from './games/quoridor/p2pManager';
 import { clearGameSession, loadGameSession } from './network/sessionPersistence';
+
+const gameApps = {
+  sequence: SequenceApp,
+  guesswho: GuessWhoApp,
+  domino: DominoApp,
+  quoridor: QuoridorApp,
+};
 
 function parseInitialRoute(): {
   screen: 'home' | SelectedGame;
@@ -22,10 +30,15 @@ function parseInitialRoute(): {
   const rawRoom = params.get('room') ?? '';
   const upperRoom = rawRoom.trim().toUpperCase();
 
-  if (gameParam === 'marrakech' || upperRoom.startsWith('MRK')) {
+  if (gameParam === 'sushigo' || gameParam === 'marrakech' ||
+      upperRoom.startsWith('SGO') || upperRoom.startsWith('MRK')) {
+    return { screen: 'home', roomCode: '' };
+  }
+
+  if (gameParam === 'quoridor' || upperRoom.startsWith('QRD')) {
     return {
-      screen: 'marrakech',
-      roomCode: rawRoom ? normalizeMRKRoomCode(rawRoom) : '',
+      screen: 'quoridor',
+      roomCode: rawRoom ? normalizeQRDRoomCode(rawRoom) : '',
     };
   }
 
@@ -36,7 +49,11 @@ function parseInitialRoute(): {
     };
   }
 
-  if (gameParam === 'guesswho' || upperRoom.startsWith('GW')) {
+  if (
+    gameParam === 'guesswho' ||
+    gameParam === 'guesswhat' ||
+    upperRoom.startsWith('GW')
+  ) {
     return {
       screen: 'guesswho',
       roomCode: rawRoom ? normalizeGWRoomCode(rawRoom) : '',
@@ -51,8 +68,8 @@ function parseInitialRoute(): {
   }
 
   // Jika user tidak sengaja refresh/tutup layar saat masih dalam room, pulihkan game terakhir
-  if (loadGameSession('marrakech')) {
-    return { screen: 'marrakech', roomCode: '' };
+  if (loadGameSession('quoridor')) {
+    return { screen: 'quoridor', roomCode: '' };
   }
   if (loadGameSession('domino')) {
     return { screen: 'domino', roomCode: '' };
@@ -77,6 +94,7 @@ export default function App() {
     clearGameSession('guesswho');
     clearGameSession('domino');
     clearGameSession('marrakech');
+    clearGameSession('quoridor');
     setInitialRoomCode('');
     setScreen('home');
     if (typeof window !== 'undefined' && window.location.search) {
@@ -84,29 +102,12 @@ export default function App() {
     }
   }, []);
 
-  if (screen === 'sequence') {
-    return (
-      <SequenceApp onBackToHome={handleBackToHome} initialRoomCode={initialRoomCode} />
-    );
-  }
+  if (screen === 'home') return <HomeScreen onSelectGame={setScreen} />;
 
-  if (screen === 'guesswho') {
-    return (
-      <GuessWhoApp onBackToHome={handleBackToHome} initialRoomCode={initialRoomCode} />
-    );
-  }
-
-  if (screen === 'domino') {
-    return (
-      <DominoApp onBackToHome={handleBackToHome} initialRoomCode={initialRoomCode} />
-    );
-  }
-
-  if (screen === 'marrakech') {
-    return (
-      <MarrakechApp onBackToHome={handleBackToHome} initialRoomCode={initialRoomCode} />
-    );
-  }
-
-  return <HomeScreen onSelectGame={(game) => setScreen(game)} />;
+  const GameApp = gameApps[screen];
+  return (
+    <GameGuideProvider key={screen} game={screen}>
+      <GameApp onBackToHome={handleBackToHome} initialRoomCode={initialRoomCode} />
+    </GameGuideProvider>
+  );
 }

@@ -1,16 +1,19 @@
-import { GW_CHARACTERS } from './characters';
-import { CharacterPortrait } from './CharacterPortrait';
+import { CardArt } from './CardArt';
+import { GW_THEME_META, getThemeItems } from './themes';
+import type { GWTheme } from './types';
 
 interface GuessWhoBoardProps {
+  theme: GWTheme;
   boardColor: 'blue' | 'red';
   flippedIds: readonly string[];
   guessMode: boolean;
   selectedCharacterId?: string | null;
-  onWindowClick: (characterId: string) => void;
-  onInspectCharacter?: (characterId: string) => void;
+  onWindowClick: (itemId: string) => void;
+  onInspectCharacter?: (itemId: string) => void;
 }
 
 export function GuessWhoBoard({
+  theme,
   boardColor,
   flippedIds,
   guessMode,
@@ -19,6 +22,7 @@ export function GuessWhoBoard({
   onInspectCharacter,
 }: GuessWhoBoardProps) {
   const flippedSet = new Set(flippedIds);
+  const items = getThemeItems(theme);
 
   const frameClass =
     boardColor === 'blue'
@@ -39,23 +43,23 @@ export function GuessWhoBoard({
     >
       <div
         role="grid"
-        aria-label="Papan Tebak Siapa 24 Karakter"
+        aria-label={`Papan Guess What — ${GW_THEME_META[theme].label} (${items.length} pilihan)`}
         className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 sm:gap-2"
       >
-        {GW_CHARACTERS.map((char) => {
-          const isFlipped = flippedSet.has(char.id);
+        {items.map((item) => {
+          const isFlipped = flippedSet.has(item.id);
           const isGuessCandidate = guessMode && !isFlipped;
-          const isSelected = selectedCharacterId === char.id;
+          const isSelected = selectedCharacterId === item.id;
 
           return (
-            <div key={char.id} className="relative">
+            <div key={item.id} className="relative">
               <button
                 type="button"
                 role="gridcell"
                 disabled={guessMode && isFlipped}
-                onClick={() => onWindowClick(char.id)}
+                onClick={() => onWindowClick(item.id)}
                 aria-pressed={isFlipped}
-                aria-label={`${char.name}${isFlipped ? ' (tertutup)' : ' (terbuka)'}`}
+                aria-label={`${item.name}${isFlipped ? ' (tertutup)' : ' (terbuka)'}`}
                 className={[
                   'w-full relative flex flex-col items-stretch rounded-lg border-2 overflow-hidden transition-all duration-150 select-none aspect-[4/5]',
                   isFlipped
@@ -73,33 +77,33 @@ export function GuessWhoBoard({
                       ?
                     </div>
                     <span className="mt-1 text-[10px] sm:text-[11px] font-bold tracking-tight opacity-75 line-through truncate max-w-full">
-                      {char.name}
+                      {item.name}
                     </span>
                   </div>
                 ) : (
                   <>
                     <div className="flex-1 min-h-0 p-[2px] sm:p-1 bg-white">
-                      <CharacterPortrait character={char} className="w-full h-full" />
+                      <CardArt item={item} className="w-full h-full" />
                     </div>
                     <div className="shrink-0 bg-[#183B56] text-white py-0.5 px-1 text-center">
                       <span className="block text-[10px] sm:text-[11px] font-bold tracking-tight leading-tight truncate">
-                        {char.name}
+                        {item.name}
                       </span>
                     </div>
                   </>
                 )}
               </button>
 
-              {/* Tombol kaca pembesar untuk melihat detail wajah & ciri lengkap */}
+              {/* Tombol kaca pembesar untuk melihat detail ciri lengkap */}
               {onInspectCharacter && !isFlipped && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onInspectCharacter(char.id);
+                    onInspectCharacter(item.id);
                   }}
-                  aria-label={`Perbesar ${char.name}`}
-                  title={`Detail ${char.name}`}
+                  aria-label={`Perbesar ${item.name}`}
+                  title={`Detail ${item.name}`}
                   className="absolute top-1 right-1 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-white/90 hover:bg-white border border-slate-300 text-[#183B56] shadow-xs flex items-center justify-center"
                 >
                   <svg

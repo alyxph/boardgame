@@ -1,17 +1,13 @@
-import {
-  GW_CHARACTER_MAP,
-  PRESET_QUESTIONS,
-  evaluatePresetQuestion,
-} from './characters';
-import type { GWHostState } from './types';
+import { evaluateThemeQuestion, getThemeQuestions } from './themes';
+import type { GWHostState, GWTheme } from './types';
 
 export type GWBotDecision =
   | { type: 'GUESS'; characterId: string }
   | { type: 'ASK'; text: string; presetId: string };
 
 /**
- * Memilih pertanyaan terbaik yang membagi kandidat tersisa mendekati 50/50,
- * atau langsung menebak bila kandidat tinggal 1 karakter.
+ * Memilih pertanyaan terbaik sesuai tema aktif yang membagi kandidat tersisa mendekati 50/50,
+ * atau langsung menebak bila kandidat tinggal 1 pilihan.
  */
 export function chooseBotQuestionOrGuess(
   state: GWHostState,
@@ -22,24 +18,24 @@ export function chooseBotQuestionOrGuess(
     return { type: 'GUESS', characterId: candidates[0] };
   }
 
-  const unusedQuestions = PRESET_QUESTIONS.filter(
-    (q) => !state.usedPresetQuestionIds.includes(q.id),
-  );
-  const pool = unusedQuestions.length > 0 ? unusedQuestions : PRESET_QUESTIONS;
+  const theme: GWTheme = state.theme ?? 'people';
+  const allQuestions = getThemeQuestions(theme);
+  const botId = state.players.find((p) => p.isBot)?.id;
+  const botAskedIds = botId ? state.askedPresetIdsByPlayer?.[botId] ?? [] : [];
+  const unusedQuestions = allQuestions.filter((q) => !botAskedIds.includes(q.id));
+  const pool = unusedQuestions.length > 0 ? unusedQuestions : allQuestions;
 
   let bestQuestion = pool[0];
   let bestDiff = Infinity;
 
   for (const q of pool) {
     let yesCount = 0;
-    for (const charId of candidates) {
-      const char = GW_CHARACTER_MAP.get(charId);
-      if (char && evaluatePresetQuestion(char, q.id)) {
+    for (const itemId of candidates) {
+      if (evaluateThemeQuestion(theme, itemId, q.id)) {
         yesCount++;
       }
     }
     const noCount = candidates.length - yesCount;
-    // Hindari pertanyaan yang tidak membuang satu kandidat pun jika masih ada pilihan lain
     const diff = Math.abs(yesCount - noCount) + rng() * 0.2;
     if (diff < bestDiff) {
       bestDiff = diff;
@@ -63,9 +59,9 @@ export function getBotAnswer(
   presetId?: string,
 ): 'yes' | 'no' {
   const secretId = state.secretCharacters[botId];
-  const secretChar = GW_CHARACTER_MAP.get(secretId);
-  if (!secretChar || !presetId) {
+  if (!secretId || !presetId) {
     return 'no';
   }
-  return evaluatePresetQuestion(secretChar, presetId) ? 'yes' : 'no';
+  const theme: GWTheme = state.theme ?? 'people';
+  return evaluateThemeQuestion(theme, secretId, presetId) ? 'yes' : 'no';
 }

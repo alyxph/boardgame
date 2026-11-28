@@ -508,63 +508,64 @@ export function applyRollDice(
     path,
   };
 
-  let logs = appendLog(
-    state.logs,
-    `${activePlayer.name} melempar dadu: ${roll} langkah.`,
-  );
-
   let nextPlayers = state.players;
   let lastRentEvent = null;
   let playerBankrupted = false;
+  let rollSummary = `${activePlayer.name} melempar dadu ${roll} — mendarat di petak kosong (bebas sewa).`;
 
   const landedCell = state.board[landed.r][landed.c];
-  if (landedCell && landedCell.ownerId !== activePlayer.id) {
-    const owner = state.players.find((p) => p.id === landedCell.ownerId);
-    if (owner && !owner.eliminated) {
-      const cluster = computeConnectedCluster(
-        state.board,
-        { r: landed.r, c: landed.c },
-        owner.id,
-      );
-      const amountDue = cluster.length;
-      const amountPaid = Math.min(activePlayer.dirhams, amountDue);
-      playerBankrupted = activePlayer.dirhams < amountDue;
+  if (landedCell) {
+    if (landedCell.ownerId === activePlayer.id) {
+      rollSummary = `${activePlayer.name} melempar dadu ${roll} — mendarat di karpet sendiri (bebas sewa).`;
+    } else {
+      const owner = state.players.find((p) => p.id === landedCell.ownerId);
+      if (!owner || owner.eliminated) {
+        rollSummary = `${activePlayer.name} melempar dadu ${roll} — mendarat di karpet ${owner?.name ?? 'lawan'} yang sudah bangkrut (bebas sewa).`;
+      } else {
+        const cluster = computeConnectedCluster(
+          state.board,
+          { r: landed.r, c: landed.c },
+          owner.id,
+        );
+        const amountDue = cluster.length;
+        const amountPaid = Math.min(activePlayer.dirhams, amountDue);
+        playerBankrupted = activePlayer.dirhams < amountDue;
 
-      nextPlayers = state.players.map((p) => {
-        if (p.id === activePlayer.id) {
-          return {
-            ...p,
-            dirhams: Math.max(0, p.dirhams - amountPaid),
-            eliminated: playerBankrupted ? true : p.eliminated,
-          };
-        }
-        if (p.id === owner.id) {
-          return { ...p, dirhams: p.dirhams + amountPaid };
-        }
-        return p;
-      });
+        nextPlayers = state.players.map((p) => {
+          if (p.id === activePlayer.id) {
+            return {
+              ...p,
+              dirhams: Math.max(0, p.dirhams - amountPaid),
+              eliminated: playerBankrupted ? true : p.eliminated,
+            };
+          }
+          if (p.id === owner.id) {
+            return { ...p, dirhams: p.dirhams + amountPaid };
+          }
+          return p;
+        });
 
-      nextEventCounter += 1;
-      lastRentEvent = {
-        eventId: nextEventCounter,
-        payerId: activePlayer.id,
-        payerName: activePlayer.name,
-        receiverId: owner.id,
-        receiverName: owner.name,
-        amountDue,
-        amountPaid,
-        bankrupted: playerBankrupted,
-        cluster,
-      };
+        nextEventCounter += 1;
+        lastRentEvent = {
+          eventId: nextEventCounter,
+          payerId: activePlayer.id,
+          payerName: activePlayer.name,
+          receiverId: owner.id,
+          receiverName: owner.name,
+          amountDue,
+          amountPaid,
+          bankrupted: playerBankrupted,
+          cluster,
+        };
 
-      logs = appendLog(
-        logs,
-        playerBankrupted
-          ? `${activePlayer.name} bangkrut saat membayar sewa ${amountDue} Dirham ke ${owner.name} (membayar sisa ${amountPaid} Dirham).`
-          : `${activePlayer.name} membayar sewa ${amountPaid} Dirham ke ${owner.name} (${amountDue} petak karpet terhubung).`,
-      );
+        rollSummary = playerBankrupted
+          ? `${activePlayer.name} melempar dadu ${roll} — menginjak karpet ${owner.name} (sewa ${amountDue} Dirham) & BANGKRUT (membayar sisa ${amountPaid} Dirham).`
+          : `${activePlayer.name} melempar dadu ${roll} — menginjak karpet ${owner.name}, bayar sewa ${amountPaid} Dirham (${amountDue} petak terhubung).`;
+      }
     }
   }
+
+  const logs = appendLog(state.logs, rollSummary);
 
   let updatedState: MarrakechState = {
     ...state,

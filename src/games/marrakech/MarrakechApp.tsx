@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
 import type { ConnectionStatus } from '../../types/game';
 import { getOrCreatePlayerId, setSessionPlayerId } from '../../network/roomCode';
 import {
@@ -49,6 +50,7 @@ export function MarrakechApp({
   const [fastModeForTwo, setFastModeForTwo] = useState<boolean>(false);
 
   const [gameState, setGameState] = useState<MarrakechState | null>(null);
+  useGameGuideOnStart(gameState?.phase === 'playing');
   const [firstCell, setFirstCell] = useState<Coord | null>(null);
   const [secondCell, setSecondCell] = useState<Coord | null>(null);
 
@@ -412,6 +414,7 @@ export function MarrakechApp({
             >
               {role === 'host' ? 'Tutup Room' : 'Keluar'}
             </button>
+            <GameGuideButton />
           </div>
         </header>
 
@@ -573,6 +576,8 @@ export function MarrakechApp({
   const isMyTurn =
     gameState.phase === 'playing' && activePlayer?.id === myId;
 
+  const recentLogs = [...gameState.logs].slice(-3).reverse();
+
   return (
     <div className="h-[100dvh] lg:h-auto lg:min-h-screen flex flex-col overflow-hidden lg:overflow-visible bg-[#F4F6FA]">
       <header className="shrink-0 bg-[#183B56] text-white border-b border-[#122D42]">
@@ -622,6 +627,7 @@ export function MarrakechApp({
             >
               Info
             </button>
+            <GameGuideButton className="hidden lg:inline-flex" />
 
             <button
               type="button"
@@ -657,7 +663,39 @@ export function MarrakechApp({
       <main className="flex-1 min-h-0 flex flex-col lg:block max-w-7xl w-full mx-auto lg:px-4 lg:py-4">
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-4 lg:items-start">
           <div className="flex-1 min-h-0 flex flex-col lg:space-y-3">
-            <div className="flex-1 min-h-0 flex items-center justify-center p-2 lg:p-0">
+            {/* Strip pemain ringkas (HP) agar koin Dirham & sisa karpet selalu terlihat */}
+            <div className="lg:hidden shrink-0 bg-white border-b border-slate-200 px-2 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {gameState.players.map((p, idx) => {
+                const meta = MARRAKECH_COLOR_META[p.color];
+                const isTurn =
+                  gameState.phase === 'playing' &&
+                  idx === gameState.currentTurnIndex &&
+                  !p.eliminated;
+                return (
+                  <div
+                    key={p.id}
+                    className={[
+                      'flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] min-w-0',
+                      p.eliminated
+                        ? 'bg-slate-100 border-slate-200 opacity-55 line-through'
+                        : isTurn
+                          ? 'bg-amber-50 border-amber-400 font-bold text-[#183B56]'
+                          : 'bg-slate-50 border-slate-200 text-slate-700',
+                    ].join(' ')}
+                  >
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className={`w-2.5 h-2.5 rounded-sm shrink-0 ${meta.bg}`} />
+                      <span className="truncate font-semibold">{p.name}</span>
+                    </div>
+                    <span className="shrink-0 font-bold text-[#183B56] tabular-nums">
+                      {p.dirhams}D·{p.rugsLeft}K
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex-1 min-h-0 flex items-center justify-center p-1.5 sm:p-2 lg:p-0">
               <MarrakechBoard
                 state={gameState}
                 myPlayerId={myId}
@@ -666,6 +704,48 @@ export function MarrakechApp({
                 secondCell={secondCell}
                 onSelectCell={handleSelectCell}
               />
+            </div>
+
+            {/* Feed aktivitas langsung di layar utama (HP) agar info injak karpet & sewa selalu tampak */}
+            <div
+              aria-label="Aktivitas Terbaru"
+              className="lg:hidden shrink-0 bg-white border-t border-slate-200 px-2.5 py-1.5 space-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Aktivitas Terbaru
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileInfo(true)}
+                  className="text-[10px] font-bold text-[#183B56] hover:underline"
+                >
+                  Lihat Semua
+                </button>
+              </div>
+              <div className="space-y-0.5 max-h-[54px] overflow-y-auto">
+                {recentLogs.map((line, idx) => {
+                  const isBankrupt = line.includes('BANGKRUT');
+                  const isRent = line.includes('bayar sewa');
+                  return (
+                    <p
+                      key={idx}
+                      className={[
+                        'text-[11px] leading-snug rounded px-1.5 py-0.5',
+                        idx === 0 ? 'font-bold break-words' : 'opacity-80 truncate',
+                        isBankrupt
+                          ? 'bg-red-50 text-red-800 border border-red-200'
+                          : isRent
+                            ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                            : 'text-slate-700',
+                      ].join(' ')}
+                      title={line}
+                    >
+                      {line}
+                    </p>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="shrink-0">
@@ -720,6 +800,7 @@ export function MarrakechApp({
               </button>
             </div>
             <div className="p-3 overflow-y-auto space-y-3">
+              <GameGuideButton inInfo className="w-full" />
               <MarrakechPlayerPanel state={gameState} myPlayerId={myId} />
               <MarrakechActivityLog logs={gameState.logs} />
             </div>

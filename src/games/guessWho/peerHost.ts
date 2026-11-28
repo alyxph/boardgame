@@ -15,10 +15,17 @@ import {
   resetGWToWaiting,
   sanitizeGWStateForPlayer,
   selectGWSecretCharacter,
+  setGWTheme,
   startGWGame,
   toggleGWFlip,
 } from './rules';
-import type { GWClientMessage, GWHostMessage, GWHostState, GWSanitizedState } from './types';
+import type {
+  GWClientMessage,
+  GWHostMessage,
+  GWHostState,
+  GWSanitizedState,
+  GWTheme,
+} from './types';
 
 const GW_PEER_PREFIX = 'guesswho-p2p-';
 const HOST_REBIND_DELAYS_MS = [1500, 2500, 4000, 6000, 8000, 10000, 10000, 12000] as const;
@@ -123,7 +130,11 @@ export class GuessWhoPeerHost {
     this.callbacks = callbacks;
   }
 
-  public startSoloVsBot(hostPlayerId: string, hostName: string): void {
+  public startSoloVsBot(
+    hostPlayerId: string,
+    hostName: string,
+    theme: GWTheme = 'people',
+  ): void {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
     const roomCode = generateGWRoomCode();
@@ -131,6 +142,7 @@ export class GuessWhoPeerHost {
       roomCode,
       { id: hostPlayerId, name: hostName },
       true,
+      theme,
     );
     const started = startGWGame(initial);
     this.state = started.state;
@@ -138,18 +150,23 @@ export class GuessWhoPeerHost {
     this.broadcastState();
   }
 
-  public startP2P(hostPlayerId: string, hostName: string): void {
+  public startP2P(
+    hostPlayerId: string,
+    hostName: string,
+    theme: GWTheme = 'people',
+  ): void {
     this.destroyed = false;
     this.hostPlayerId = hostPlayerId;
     this.rebindAttempt = 0;
     this.roomActivated = false;
-    this.callbacks.onStatusChange('connecting', 'Membuat room Tebak Siapa...');
+    this.callbacks.onStatusChange('connecting', 'Membuat room Guess What...');
 
     const roomCode = generateGWRoomCode();
     this.state = createInitialGWHostState(
       roomCode,
       { id: hostPlayerId, name: hostName },
       false,
+      theme,
     );
 
     this.attachLifecycleListeners();
@@ -615,6 +632,12 @@ export class GuessWhoPeerHost {
   }
 
   // --- Aksi lokal Host ---
+
+  public hostSetTheme(theme: GWTheme): void {
+    if (!this.state) return;
+    this.state = setGWTheme(this.state, theme);
+    this.broadcastState();
+  }
 
   public hostStartGame(): void {
     if (!this.state) return;

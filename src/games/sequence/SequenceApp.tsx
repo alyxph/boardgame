@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
 import type {
   ConnectionStatus,
   HostGameState,
@@ -46,6 +47,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
 
   const [role, setRole] = useState<'host' | 'client' | null>(null);
   const [gameState, setGameState] = useState<SanitizedGameState | null>(null);
+  useGameGuideOnStart(gameState?.phase === 'playing');
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -524,6 +526,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
             >
               Info
             </button>
+            <GameGuideButton className="hidden lg:inline-flex" />
 
             <button
               type="button"
@@ -684,7 +687,8 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
                 Tutup
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <div className="flex-1 space-y-3 overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <GameGuideButton inInfo className="w-full" />
               <GameSidebar state={gameState} />
             </div>
           </div>

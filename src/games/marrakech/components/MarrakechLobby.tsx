@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react';
+import { GameGuideButton } from '../../../components/GameGuide';
 import type { ConnectionStatus } from '../../../types/game';
 
 interface MarrakechLobbyProps {
@@ -63,6 +64,7 @@ export function MarrakechLobby({
               </p>
             </div>
           </div>
+          <GameGuideButton />
         </div>
       </header>
 

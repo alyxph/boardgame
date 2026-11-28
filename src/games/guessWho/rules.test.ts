@@ -6,6 +6,13 @@ import {
   getCharacterTraitBadges,
 } from './characters';
 import {
+  FOOD_PRESET_QUESTIONS,
+  GW_FOODS,
+  GW_FOOD_MAP,
+  evaluateFoodPresetQuestion,
+  getFoodTraitBadges,
+} from './foods';
+import {
   answerGWQuestion,
   askGWQuestion,
   autoFlipByLastAnswer,
@@ -14,6 +21,7 @@ import {
   makeGWGuess,
   sanitizeGWStateForPlayer,
   selectGWSecretCharacter,
+  setGWTheme,
   startGWGame,
   toggleGWFlip,
 } from './rules';
@@ -117,5 +125,67 @@ describe('Tebak Siapa (Guess Who?) — Karakter & Aturan', () => {
     state.botCandidates = ['charles'];
     const decisionGuess = chooseBotQuestionOrGuess(state, () => 0);
     expect(decisionGuess).toEqual({ type: 'GUESS', characterId: 'charles' });
+  });
+});
+
+describe('Guess What? — Tema Tebak Makanan', () => {
+  it('memiliki tepat 24 makanan dengan kombinasi jawaban pertanyaan yang 100% unik', () => {
+    expect(GW_FOODS.length).toBe(24);
+    const ids = new Set(GW_FOODS.map((f) => f.id));
+    expect(ids.size).toBe(24);
+
+    const signatures = new Set(
+      GW_FOODS.map((food) =>
+        FOOD_PRESET_QUESTIONS.map((q) =>
+          evaluateFoodPresetQuestion(food, q.id) ? '1' : '0',
+        ).join(''),
+      ),
+    );
+    expect(signatures.size).toBe(24);
+
+    const bakso = GW_FOOD_MAP.get('bakso')!;
+    const baksoBadges = getFoodTraitBadges(bakso);
+    expect(baksoBadges).toContain('Kuliner Indonesia');
+    expect(baksoBadges).toContain('Berkuah');
+    expect(baksoBadges).toContain('Daging Sapi');
+  });
+
+  it('menjalankan permainan Tebak Makanan penuh termasuk pertanyaan kuah dan Bot AI', () => {
+    let state = createInitialGWHostState('GW-2002', { id: 'p1', name: 'Sari' }, true, 'people');
+    state = setGWTheme(state, 'food');
+    expect(state.theme).toBe('food');
+
+    state = startGWGame(state, () => 0).state;
+    expect(state.phase).toBe('selecting');
+    expect(GW_FOOD_MAP.has(state.secretCharacters['gw-bot'])).toBe(true);
+
+    const picked = selectGWSecretCharacter(state, 'p1', 'soto_ayam').state;
+    expect(picked.phase).toBe('playing');
+
+    const asked = askGWQuestion(picked, 'p1', 'Apakah makanan ini berkuah?', 'food_broth').state;
+    // Pertanyaan p1 tidak menandai "Sudah" pada daftar pertanyaan milik lawan/bot
+    expect(sanitizeGWStateForPlayer(asked, 'p1').usedPresetQuestionIds).toContain('food_broth');
+    expect(sanitizeGWStateForPlayer(asked, 'gw-bot').usedPresetQuestionIds).not.toContain(
+      'food_broth',
+    );
+    const expectedAns = evaluateFoodPresetQuestion(
+      GW_FOOD_MAP.get(asked.secretCharacters['gw-bot'])!,
+      'food_broth',
+    )
+      ? 'yes'
+      : 'no';
+    expect(getBotAnswer(asked, 'gw-bot', 'food_broth')).toBe(expectedAns);
+
+    const answered = answerGWQuestion(asked, 'gw-bot', expectedAns).state;
+    const autoFlipped = autoFlipByLastAnswer(answered, 'p1').state;
+    expect(autoFlipped.flippedByPlayer['p1']).not.toContain(asked.secretCharacters['gw-bot']);
+
+    // Cek giliran Bot bertanya tentang makanan
+    const botTurnState = endGWTurn(autoFlipped, 'p1').state;
+    const botAsk = chooseBotQuestionOrGuess(botTurnState, () => 0);
+    expect(botAsk.type).toBe('ASK');
+    if (botAsk.type === 'ASK') {
+      expect(FOOD_PRESET_QUESTIONS.some((q) => q.id === botAsk.presetId)).toBe(true);
+    }
   });
 });

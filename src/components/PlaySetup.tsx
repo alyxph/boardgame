@@ -1,0 +1,95 @@
+import type { ReactNode } from 'react';
+import { GameGuideButton } from './GameGuide';
+import { gameCatalog, type SelectedGame } from './gameCatalog';
+import './play-shell.css';
+
+export type PlayMode = 'bot' | 'create' | 'join';
+
+const modes = [
+  { id: 'bot', title: 'Lawan Bot', detail: 'Latihan sendiri' },
+  { id: 'create', title: 'Buat Room', detail: 'Undang teman' },
+  { id: 'join', title: 'Gabung Room', detail: 'Pakai kode' },
+] as const;
+
+export function ModePicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: PlayMode;
+  onChange: (mode: PlayMode) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="setup-modes" role="group" aria-label="Pilih cara bermain">
+      {modes.map(({ id, title, detail }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          disabled={disabled}
+          onClick={() => onChange(id)}
+        >
+          <span className="setup-mode-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+              {id === 'bot' && <path d="M12 4v3m-5 0h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm2 6h.01m5.99 0h.01M2 12v3m20-3v3" />}
+              {id === 'create' && <path d="M12 8v8m-4-4h8M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />}
+              {id === 'join' && <path d="m10 14 4-4m-5 6-1 1a3.5 3.5 0 1 1-5-5l4-4a3.5 3.5 0 0 1 5 0m3 0 1-1a3.5 3.5 0 1 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" />}
+            </svg>
+          </span>
+          <span className="setup-mode-title">{title}</span>
+          <span className="setup-mode-detail">{detail}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function PlayNavigation({ onBack }: { onBack?: () => void }) {
+  return (
+    <header className="play-nav">
+      <div className="play-container play-nav-inner">
+        {onBack ? (
+          <button type="button" onClick={onBack} className="play-brand play-back">
+            <span className="play-brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
+            <span><strong>Meja Main</strong><small>Kembali ke katalog</small></span>
+          </button>
+        ) : <strong className="play-brand">Meja Main</strong>}
+        <GameGuideButton inInfo className="play-nav-guide" />
+      </div>
+    </header>
+  );
+}
+
+export function PlaySetup({
+  game,
+  onBack,
+  children,
+}: {
+  game: SelectedGame;
+  onBack?: () => void;
+  children: ReactNode;
+}) {
+  const info = gameCatalog[game];
+
+  return (
+    <div className="play-page">
+      <PlayNavigation onBack={onBack} />
+
+      <main className="play-container setup-layout">
+        <section className={`setup-cover tone-${info.tone}`} aria-labelledby="setup-game-title">
+          <img src={info.image} alt={info.alt} />
+          <div className="setup-cover-copy">
+            <span className="setup-category">{info.category} <span>·</span> {info.players}</span>
+            <h1 id="setup-game-title">{info.title}</h1>
+            <p>{info.description}</p>
+          </div>
+        </section>
+        <section className="setup-panel" aria-labelledby="setup-title">
+          <h2 id="setup-title">Pilih cara bermain</h2>
+          {children}
+        </section>
+      </main>
+    </div>
+  );
+}

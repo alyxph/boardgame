@@ -1,9 +1,9 @@
-import { getCharacterTraitBadges } from './characters';
-import { CharacterPortrait } from './CharacterPortrait';
-import type { GWCharacter } from './types';
+import { CardArt } from './CardArt';
+import { GW_THEME_META, getThemeTraitBadges } from './themes';
+import type { GWBoardItem } from './types';
 
 interface CharacterDetailModalProps {
-  character: GWCharacter;
+  item: GWBoardItem;
   subtitle?: string;
   actionLabel?: string;
   actionVariant?: 'primary' | 'amber' | 'danger';
@@ -18,14 +18,15 @@ const ACTION_BTN_STYLE: Record<'primary' | 'amber' | 'danger', string> = {
 };
 
 export function CharacterDetailModal({
-  character,
-  subtitle = 'Detail Karakter',
+  item,
+  subtitle = 'Detail Kartu',
   actionLabel,
   actionVariant = 'primary',
   onAction,
   onClose,
 }: CharacterDetailModalProps) {
-  const badges = getCharacterTraitBadges(character);
+  const badges = getThemeTraitBadges(item.theme, item.id);
+  const traitTitle = GW_THEME_META[item.theme].traitTitle;
 
   return (
     <div
@@ -45,7 +46,7 @@ export function CharacterDetailModal({
               {subtitle}
             </p>
             <h2 id="gw-detail-name" className="text-lg font-extrabold leading-tight">
-              {character.name}
+              {item.name}
             </h2>
           </div>
           <button
@@ -59,12 +60,12 @@ export function CharacterDetailModal({
 
         <div className="p-4 sm:p-5 space-y-4">
           <div className="w-44 h-48 sm:w-52 sm:h-56 mx-auto rounded-xl border-2 border-amber-400 bg-slate-50 shadow-sm overflow-hidden p-1">
-            <CharacterPortrait character={character} className="w-full h-full" />
+            <CardArt item={item} className="w-full h-full" />
           </div>
 
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-2">
-              Ciri-ciri Karakter
+              {traitTitle}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {badges.map((badge) => (

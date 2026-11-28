@@ -1,10 +1,16 @@
-import { GW_CHARACTERS, GW_CHARACTER_MAP, evaluatePresetQuestion } from './characters';
+import {
+  GW_THEME_META,
+  evaluateThemeQuestion,
+  getThemeItemMap,
+  getThemeItems,
+} from './themes';
 import type {
   GWHistoryEntry,
   GWHostState,
   GWPlayer,
   GWPublicPlayer,
   GWSanitizedState,
+  GWTheme,
 } from './types';
 
 const MAX_HISTORY = 30;
@@ -21,6 +27,7 @@ export function createInitialGWHostState(
   roomCode: string,
   hostPlayer: { id: string; name: string },
   vsBot: boolean,
+  theme: GWTheme = 'people',
 ): GWHostState {
   const players: GWPlayer[] = [
     {
@@ -45,13 +52,15 @@ export function createInitialGWHostState(
 
   return {
     roomCode,
+    theme,
     phase: 'waiting',
     vsBot,
     players,
     secretCharacters: {},
     flippedByPlayer: {},
-    botCandidates: GW_CHARACTERS.map((c) => c.id),
+    botCandidates: getThemeItems(theme).map((c) => c.id),
     usedPresetQuestionIds: [],
+    askedPresetIdsByPlayer: {},
     currentTurnIndex: 0,
     turnNumber: 1,
     turnStage: 'asking',
@@ -59,6 +68,15 @@ export function createInitialGWHostState(
     history: [],
     winnerPlayerId: null,
     winReason: null,
+  };
+}
+
+export function setGWTheme(state: GWHostState, theme: GWTheme): GWHostState {
+  if (state.phase !== 'waiting') return state;
+  return {
+    ...state,
+    theme,
+    botCandidates: getThemeItems(theme).map((c) => c.id),
   };
 }
 
@@ -135,10 +153,11 @@ export function startGWGame(
   rng: () => number = Math.random,
 ): { state: GWHostState; error?: string } {
   if (state.players.length !== 2) {
-    return { state, error: 'Tebak Siapa membutuhkan tepat 2 pemain.' };
+    return { state, error: 'Guess What membutuhkan tepat 2 pemain.' };
   }
 
-  const ids = GW_CHARACTERS.map((c) => c.id);
+  const theme: GWTheme = state.theme ?? 'people';
+  const ids = getThemeItems(theme).map((c) => c.id);
   const secretCharacters: Record<string, string> = {};
   const flippedByPlayer: Record<string, string[]> = {};
 
@@ -153,11 +172,13 @@ export function startGWGame(
   return {
     state: {
       ...state,
+      theme,
       phase: 'selecting',
       secretCharacters,
       flippedByPlayer,
       botCandidates: [...ids],
       usedPresetQuestionIds: [],
+      askedPresetIdsByPlayer: {},
       currentTurnIndex: 0,
       turnNumber: 1,
       turnStage: 'asking',
@@ -175,13 +196,14 @@ export function selectGWSecretCharacter(
   characterId: string,
 ): { state: GWHostState; error?: string } {
   if (state.phase !== 'selecting') {
-    return { state, error: 'Fase pemilihan karakter rahasia sudah selesai.' };
+    return { state, error: 'Fase pemilihan kartu rahasia sudah selesai.' };
   }
   if (!state.players.some((p) => p.id === playerId)) {
     return { state, error: 'Pemain tidak ditemukan.' };
   }
-  if (!GW_CHARACTER_MAP.has(characterId)) {
-    return { state, error: 'Karakter tidak valid.' };
+  const theme: GWTheme = state.theme ?? 'people';
+  if (!getThemeItemMap(theme).has(characterId)) {
+    return { state, error: `Pilihan ${GW_THEME_META[theme].noun} tidak valid.` };
   }
 
   const nextSecrets = {
@@ -230,11 +252,21 @@ export function askGWQuestion(
       ? [...state.usedPresetQuestionIds, presetId]
       : state.usedPresetQuestionIds;
 
+  const prevPlayerAsked = state.askedPresetIdsByPlayer?.[playerId] ?? [];
+  const nextPlayerAsked =
+    presetId && !prevPlayerAsked.includes(presetId)
+      ? [...prevPlayerAsked, presetId]
+      : prevPlayerAsked;
+
   return {
     state: {
       ...state,
       turnStage: 'answering',
       usedPresetQuestionIds,
+      askedPresetIdsByPlayer: {
+        ...(state.askedPresetIdsByPlayer ?? {}),
+        [playerId]: nextPlayerAsked,
+      },
       activeQuestion: {
         askedByPlayerId: playerId,
         text,
@@ -272,19 +304,20 @@ export function answerGWQuestion(
   });
 
   // Jika penanya adalah Bot AI, persempit kandidat Bot & tutup jendela yang gugur
+  const theme: GWTheme = state.theme ?? 'people';
+  const items = getThemeItems(theme);
   let botCandidates = state.botCandidates;
   let flippedByPlayer = state.flippedByPlayer;
   if (asker.isBot && nextQuestion.presetId) {
     const presetId = nextQuestion.presetId;
     const expectedYes = answer === 'yes';
-    botCandidates = state.botCandidates.filter((charId) => {
-      const char = GW_CHARACTER_MAP.get(charId);
-      return char ? evaluatePresetQuestion(char, presetId) === expectedYes : false;
-    });
+    botCandidates = state.botCandidates.filter(
+      (itemId) => evaluateThemeQuestion(theme, itemId, presetId) === expectedYes,
+    );
     const candidateSet = new Set(botCandidates);
     flippedByPlayer = {
       ...state.flippedByPlayer,
-      [asker.id]: GW_CHARACTERS.filter((c) => !candidateSet.has(c.id)).map((c) => c.id),
+      [asker.id]: items.filter((c) => !candidateSet.has(c.id)).map((c) => c.id),
     };
   }
 
@@ -308,8 +341,9 @@ export function toggleGWFlip(
   if (state.phase !== 'playing') {
     return { state, error: 'Permainan sedang tidak berlangsung.' };
   }
-  if (!GW_CHARACTER_MAP.has(characterId)) {
-    return { state, error: 'Karakter tidak ditemukan.' };
+  const theme: GWTheme = state.theme ?? 'people';
+  if (!getThemeItemMap(theme).has(characterId)) {
+    return { state, error: 'Kartu tidak ditemukan.' };
   }
   if (!state.players.some((p) => p.id === playerId)) {
     return { state, error: 'Pemain tidak ditemukan.' };
@@ -351,13 +385,14 @@ export function autoFlipByLastAnswer(
     return { state, error: 'Tutup otomatis hanya tersedia setelah jawaban pertanyaan pilihan.' };
   }
 
+  const theme: GWTheme = state.theme ?? 'people';
   const presetId = state.activeQuestion.presetId;
   const expectedYes = state.activeQuestion.answer === 'yes';
   const currentSet = new Set(state.flippedByPlayer[playerId] ?? []);
 
-  for (const char of GW_CHARACTERS) {
-    if (evaluatePresetQuestion(char, presetId) !== expectedYes) {
-      currentSet.add(char.id);
+  for (const item of getThemeItems(theme)) {
+    if (evaluateThemeQuestion(theme, item.id, presetId) !== expectedYes) {
+      currentSet.add(item.id);
     }
   }
 
@@ -414,14 +449,16 @@ export function makeGWGuess(
     return { state, error: 'Tunggu lawan menjawab pertanyaan terlebih dahulu.' };
   }
 
-  const guessedChar = GW_CHARACTER_MAP.get(guessedCharacterId);
+  const theme: GWTheme = state.theme ?? 'people';
+  const itemMap = getThemeItemMap(theme);
+  const guessedChar = itemMap.get(guessedCharacterId);
   if (!guessedChar) {
-    return { state, error: 'Karakter tebakan tidak valid.' };
+    return { state, error: `Tebakan ${GW_THEME_META[theme].noun} tidak valid.` };
   }
 
   const opponent = state.players[(state.currentTurnIndex + 1) % 2];
   const opponentSecretId = state.secretCharacters[opponent.id];
-  const opponentSecretChar = GW_CHARACTER_MAP.get(opponentSecretId);
+  const opponentSecretChar = itemMap.get(opponentSecretId);
   const isCorrect = guessedCharacterId === opponentSecretId;
 
   const winner = isCorrect ? activePlayer : opponent;
@@ -450,15 +487,18 @@ export function makeGWGuess(
 }
 
 export function resetGWToWaiting(state: GWHostState): GWHostState {
+  const theme: GWTheme = state.theme ?? 'people';
   const players = state.players.filter((p) => p.connected || p.isHost || p.isBot);
   return {
     ...state,
+    theme,
     phase: 'waiting',
     players,
     secretCharacters: {},
     flippedByPlayer: {},
-    botCandidates: GW_CHARACTERS.map((c) => c.id),
+    botCandidates: getThemeItems(theme).map((c) => c.id),
     usedPresetQuestionIds: [],
+    askedPresetIdsByPlayer: {},
     currentTurnIndex: 0,
     turnNumber: 1,
     turnStage: 'asking',
@@ -470,14 +510,15 @@ export function resetGWToWaiting(state: GWHostState): GWHostState {
 }
 
 /**
- * Sanitasi state Tebak Siapa:
+ * Sanitasi state Guess What:
  * Kartu rahasia lawan tidak pernah dikirim sebelum permainan selesai (phase === 'finished').
  */
 export function sanitizeGWStateForPlayer(
   state: GWHostState,
   playerId: string,
 ): GWSanitizedState {
-  const totalChars = GW_CHARACTERS.length;
+  const theme: GWTheme = state.theme ?? 'people';
+  const totalChars = getThemeItems(theme).length;
   const publicPlayers: GWPublicPlayer[] = state.players.map((p) => ({
     ...p,
     remainingCount: totalChars - (state.flippedByPlayer[p.id]?.length ?? 0),
@@ -491,6 +532,7 @@ export function sanitizeGWStateForPlayer(
 
   return {
     roomCode: state.roomCode,
+    theme,
     phase: state.phase,
     vsBot: state.vsBot,
     players: publicPlayers,
@@ -505,7 +547,7 @@ export function sanitizeGWStateForPlayer(
     turnNumber: state.turnNumber,
     turnStage: state.turnStage,
     activeQuestion: state.activeQuestion,
-    usedPresetQuestionIds: [...state.usedPresetQuestionIds],
+    usedPresetQuestionIds: [...(state.askedPresetIdsByPlayer?.[playerId] ?? [])],
     history: [...state.history],
     winnerPlayerId: state.winnerPlayerId,
     winReason: state.winReason,
