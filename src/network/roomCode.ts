@@ -1,0 +1,61 @@
+const PEER_PREFIX = 'sequence-p2p-';
+const PLAYER_ID_STORAGE_KEY = 'sequence_p2p_player_id';
+
+export const PEER_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+  ],
+};
+
+export function generateRoomCode(): string {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `SEQ-${num}`;
+}
+
+export function normalizeRoomCode(raw: string): string {
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (!cleaned) return '';
+  if (/^\d{4}$/.test(cleaned)) {
+    return `SEQ-${cleaned}`;
+  }
+  if (/^SEQ\d{4}$/.test(cleaned)) {
+    return `SEQ-${cleaned.slice(3)}`;
+  }
+  return cleaned;
+}
+
+export function roomCodeToPeerId(roomCode: string): string {
+  return `${PEER_PREFIX}${normalizeRoomCode(roomCode)}`;
+}
+
+export function getOrCreatePlayerId(): string {
+  try {
+    const existing = sessionStorage.getItem(PLAYER_ID_STORAGE_KEY);
+    if (existing) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `player-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    sessionStorage.setItem(PLAYER_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `player-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+export function getRoomCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const params = new URLSearchParams(window.location.search);
+  const room = params.get('room');
+  return room ? normalizeRoomCode(room) : '';
+}
+
+export function buildShareableRoomUrl(roomCode: string): string {
+  if (typeof window === 'undefined') return roomCode;
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.searchParams.set('room', roomCode);
+  return url.toString();
+}

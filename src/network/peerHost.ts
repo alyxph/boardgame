@@ -1,0 +1,442 @@
+import Peer, { type DataConnection } from 'peerjs';
+import type {
+  ClientMessage,
+  ConnectionStatus,
+  HostGameState,
+  HostMessage,
+  SanitizedGameState,
+  TeamColor,
+} from '../types/game';
+import {
+  addBotPlayer,
+  addOrReconnectPlayer,
+  autoBalanceTeams,
+  createInitialHostState,
+  exchangeDeadCard,
+  markPlayerDisconnected,
+  passTurn,
+  playCard,
+  removeBotPlayer,
+  resetToWaitingRoom,
+  sanitizeStateForPlayer,
+  selectPlayerTeam,
+  setTeamCount,
+  startGame,
+} from '../game/rules';
+import { chooseBotAction } from '../game/botAi';
+import { generateRoomCode, PEER_CONFIG, roomCodeToPeerId } from './roomCode';
+
+interface PeerEntry {
+  conn: DataConnection;
+  playerId: string | null;
+}
+
+export interface HostCallbacks {
+  onStatusChange: (status: ConnectionStatus, detail?: string) => void;
+  onStateChange: (state: SanitizedGameState) => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Host-Authoritative PeerJS controller (topologi Star).
+ * Menyimpan seluruh source of truth game dan hanya mengirim sanitized state ke tiap klien.
+ */
+export class SequencePeerHost {
+  private peer: Peer | null = null;
+  private peers = new Map<string, PeerEntry>();
+  private state: HostGameState | null = null;
+  private hostPlayerId = '';
+  private callbacks: HostCallbacks;
+  private destroyed = false;
+  private botTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(callbacks: HostCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  public start(
+    hostPlayerId: string,
+    hostName: string,
+    initialBotCount: 0 | 1 | 2 = 0,
+    attempt = 0,
+  ): void {
+    this.destroyed = false;
+    this.hostPlayerId = hostPlayerId;
+    this.callbacks.onStatusChange('connecting', 'Membuat room P2P...');
+
+    const roomCode = generateRoomCode();
+    const peerId = roomCodeToPeerId(roomCode);
+
+    const peer = new Peer(peerId, { config: PEER_CONFIG });
+    this.peer = peer;
+
+    peer.on('open', () => {
+      if (this.destroyed) {
+        peer.destroy();
+        return;
+      }
+      let initialState = createInitialHostState(roomCode, {
+        id: hostPlayerId,
+        name: hostName.trim().slice(0, 20),
+      });
+      for (let i = 0; i < initialBotCount; i++) {
+        const added = addBotPlayer(initialState);
+        if (!added.error) {
+          initialState = added.state;
+        }
+      }
+      this.state = initialState;
+      this.callbacks.onStatusChange('connected', `Room ${roomCode} aktif`);
+      this.broadcastState();
+    });
+
+    peer.on('connection', (conn) => {
+      if (this.destroyed) {
+        conn.close();
+        return;
+      }
+      this.attachConnection(conn);
+    });
+
+    peer.on('disconnected', () => {
+      if (this.destroyed) return;
+      this.callbacks.onStatusChange(
+        'disconnected',
+        'Koneksi ke signaling server terputus. Mencoba menyambung ulang...',
+      );
+      if (!peer.destroyed) {
+        peer.reconnect();
+      }
+    });
+
+    peer.on('error', (err) => {
+      if (this.destroyed) return;
+      const errType = (err as { type?: string }).type;
+      if (errType === 'unavailable-id' && attempt < 5) {
+        peer.destroy();
+        this.start(hostPlayerId, hostName, initialBotCount, attempt + 1);
+        return;
+      }
+      this.callbacks.onStatusChange('error', 'Gagal membuat room.');
+      this.callbacks.onError(
+        errType === 'network' || errType === 'server-error'
+          ? 'Gagal terhubung ke server signaling PeerJS. Periksa koneksi internet Anda.'
+          : `Kesalahan jaringan Host: ${err.message || errType || 'tidak diketahui'}`,
+      );
+    });
+  }
+
+  private attachConnection(conn: DataConnection): void {
+    this.peers.set(conn.peer, { conn, playerId: null });
+
+    conn.on('data', (raw) => {
+      if (!this.state || !raw || typeof raw !== 'object') return;
+      this.handleClientMessage(conn, raw as ClientMessage);
+    });
+
+    conn.on('close', () => {
+      this.handlePeerDisconnect(conn.peer);
+    });
+
+    conn.on('error', () => {
+      this.handlePeerDisconnect(conn.peer);
+    });
+  }
+
+  private handlePeerDisconnect(peerId: string): void {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    this.peers.delete(peerId);
+
+    if (entry.playerId && this.state) {
+      // Pastikan pemain tidak punya koneksi baru yang aktif sebelum menandai putus
+      const stillConnectedElsewhere = Array.from(this.peers.values()).some(
+        (p) => p.playerId === entry.playerId && p.conn.open,
+      );
+      if (!stillConnectedElsewhere) {
+        this.state = markPlayerDisconnected(this.state, entry.playerId);
+        this.broadcastState();
+      }
+    }
+  }
+
+  private sendToConn(conn: DataConnection, msg: HostMessage): void {
+    if (conn.open) {
+      conn.send(msg);
+    }
+  }
+
+  private handleClientMessage(conn: DataConnection, msg: ClientMessage): void {
+    if (!this.state) return;
+    const entry = this.peers.get(conn.peer);
+    if (!entry) return;
+
+    if (msg.type === 'JOIN_REQUEST') {
+      const result = addOrReconnectPlayer(this.state, msg.playerId, msg.name);
+      if (result.error) {
+        this.sendToConn(conn, { type: 'JOIN_REJECTED', reason: result.error });
+        setTimeout(() => conn.close(), 150);
+        return;
+      }
+
+      // Tutup koneksi lama jika player yang sama reconnect dari peer baru
+      for (const [oldPeerId, oldEntry] of this.peers.entries()) {
+        if (oldPeerId !== conn.peer && oldEntry.playerId === msg.playerId) {
+          this.peers.delete(oldPeerId);
+          oldEntry.conn.close();
+        }
+      }
+
+      entry.playerId = msg.playerId;
+      this.state = result.state;
+      this.sendToConn(conn, {
+        type: 'JOIN_ACCEPTED',
+        playerId: msg.playerId,
+        state: sanitizeStateForPlayer(this.state, msg.playerId),
+      });
+      this.broadcastState();
+      return;
+    }
+
+    const playerId = entry.playerId;
+    if (!playerId) {
+      this.sendToConn(conn, {
+        type: 'ACTION_ERROR',
+        message: 'Anda belum terdaftar di room ini.',
+      });
+      return;
+    }
+
+    switch (msg.type) {
+      case 'SELECT_TEAM': {
+        const res = selectPlayerTeam(this.state, playerId, msg.team);
+        if (res.error) {
+          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          return;
+        }
+        this.state = res.state;
+        this.broadcastState();
+        break;
+      }
+      case 'PLAY_CARD': {
+        const res = playCard(this.state, playerId, msg.cardId, msg.row, msg.col);
+        if (res.error) {
+          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          return;
+        }
+        this.state = res.state;
+        this.broadcastState();
+        break;
+      }
+      case 'EXCHANGE_DEAD_CARD': {
+        const res = exchangeDeadCard(this.state, playerId, msg.cardId);
+        if (res.error) {
+          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          return;
+        }
+        this.state = res.state;
+        this.broadcastState();
+        break;
+      }
+      case 'PASS_TURN': {
+        const res = passTurn(this.state, playerId);
+        if (res.error) {
+          this.sendToConn(conn, { type: 'ACTION_ERROR', message: res.error });
+          return;
+        }
+        this.state = res.state;
+        this.broadcastState();
+        break;
+      }
+      case 'LEAVE_ROOM': {
+        conn.close();
+        this.handlePeerDisconnect(conn.peer);
+        break;
+      }
+    }
+  }
+
+  private broadcastState(): void {
+    if (!this.state) return;
+    // Update UI Host dengan state yang juga tersanitasi untuk Host
+    this.callbacks.onStateChange(sanitizeStateForPlayer(this.state, this.hostPlayerId));
+
+    for (const entry of this.peers.values()) {
+      if (entry.playerId && entry.conn.open) {
+        this.sendToConn(entry.conn, {
+          type: 'STATE_UPDATE',
+          state: sanitizeStateForPlayer(this.state, entry.playerId),
+        });
+      }
+    }
+
+    this.scheduleBotTurnIfNeeded();
+  }
+
+  private clearBotTimer(): void {
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+  }
+
+  private scheduleBotTurnIfNeeded(): void {
+    this.clearBotTimer();
+    if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
+
+    const activePlayer = this.state.players[this.state.currentTurnIndex];
+    if (!activePlayer || !activePlayer.isBot) return;
+
+    const botId = activePlayer.id;
+    this.botTimer = setTimeout(() => {
+      this.executeBotTurn(botId);
+    }, 700);
+  }
+
+  private executeBotTurn(botId: string): void {
+    if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
+    const activePlayer = this.state.players[this.state.currentTurnIndex];
+    if (!activePlayer || !activePlayer.isBot || activePlayer.id !== botId) return;
+
+    const decision = chooseBotAction(this.state, botId);
+    let result: { state: HostGameState; error?: string };
+
+    if (decision.type === 'EXCHANGE_DEAD_CARD') {
+      result = exchangeDeadCard(this.state, botId, decision.cardId);
+    } else if (decision.type === 'PLAY_CARD') {
+      result = playCard(this.state, botId, decision.cardId, decision.row, decision.col);
+    } else {
+      result = passTurn(this.state, botId);
+    }
+
+    if (!result.error) {
+      this.state = result.state;
+      this.broadcastState();
+    }
+  }
+
+  // --- Aksi lokal oleh Host ---
+
+  public hostAddBot(): void {
+    if (!this.state) return;
+    const res = addBotPlayer(this.state);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostRemoveBot(botId: string): void {
+    if (!this.state) return;
+    const res = removeBotPlayer(this.state, botId);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostSelectTeam(team: TeamColor): void {
+    if (!this.state) return;
+    const res = selectPlayerTeam(this.state, this.hostPlayerId, team);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostSetTeamCount(teamCount: 2 | 3): void {
+    if (!this.state) return;
+    const res = setTeamCount(this.state, teamCount);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostAutoBalanceTeams(): void {
+    if (!this.state) return;
+    this.state = autoBalanceTeams(this.state);
+    this.broadcastState();
+  }
+
+  public hostStartGame(): void {
+    if (!this.state) return;
+    const res = startGame(this.state);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostPlayCard(cardId: string, row: number, col: number): void {
+    if (!this.state) return;
+    const res = playCard(this.state, this.hostPlayerId, cardId, row, col);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostExchangeDeadCard(cardId: string): void {
+    if (!this.state) return;
+    const res = exchangeDeadCard(this.state, this.hostPlayerId, cardId);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostPassTurn(): void {
+    if (!this.state) return;
+    const res = passTurn(this.state, this.hostPlayerId);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostReturnToWaitingRoom(): void {
+    if (!this.state) return;
+    this.clearBotTimer();
+    this.state = resetToWaitingRoom(this.state);
+    this.broadcastState();
+  }
+
+  public destroy(): void {
+    this.destroyed = true;
+    this.clearBotTimer();
+    for (const entry of this.peers.values()) {
+      try {
+        this.sendToConn(entry.conn, {
+          type: 'HOST_CLOSED',
+          reason: 'Host telah keluar dan menutup room.',
+        });
+        entry.conn.close();
+      } catch {
+        // abaikan kesalahan saat menutup koneksi
+      }
+    }
+    this.peers.clear();
+    if (this.peer) {
+      this.peer.destroy();
+      this.peer = null;
+    }
+    this.state = null;
+  }
+}
