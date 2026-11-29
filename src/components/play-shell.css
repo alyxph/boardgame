@@ -290,7 +290,14 @@
   .play-hero-art { top: auto; bottom: -2.4rem; right: -1.5rem; transform: rotate(-13deg); opacity: .32; width: 44%; }
   .play-hero p { max-width: 17rem; }
   .play-cards { grid-template-columns: 1fr; }
+  .setup-layout { gap: .75rem; }
+  .setup-cover { min-height: 10.5rem; border-radius: 1.1rem; }
+  .setup-cover-copy { padding: 1rem; }
+  .setup-cover h1 { margin-top: .45rem; font-size: clamp(2.2rem, 8vw, 3rem); }
+  .setup-cover p { margin-top: .45rem; font-size: .875rem; }
+  .setup-panel { border-radius: 1.1rem; }
+  .setup-panel h2 { margin-bottom: .7rem; }
   .setup-modes { gap: .4rem; }
-  .setup-modes button { padding: .5rem; }
+  .setup-modes button { min-height: 5.75rem; padding: .5rem; }
   .setup-mode-detail { font-size: .75rem; }
 }

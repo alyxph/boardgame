@@ -45,7 +45,7 @@ export function GameBoard({
   const gridElement = (
     <div
       className={[
-        'bg-[#102A43] border-2 border-[#0B1E33] ring-1 ring-inset ring-amber-300/35 rounded-xl shadow-md',
+        'sequence-board game-playing-surface border-2 ring-1 ring-inset ring-amber-300/35 rounded-xl',
         zoomed
           ? 'w-[560px] max-w-none p-2'
           : 'w-full h-full max-w-[660px] max-h-[min(100%,calc(100vw_*_1.42),740px)] lg:h-auto lg:max-h-none mx-auto p-1 sm:p-2',

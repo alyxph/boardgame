@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { getSoundEnabled, setSoundEnabled, subscribeToSound } from '../audio/gameAudio';
 
-export function GameSoundButton({ light = false }: { light?: boolean }) {
+export function GameSoundButton({ light = false, className }: { light?: boolean; className?: string }) {
   const enabled = useSyncExternalStore(subscribeToSound, getSoundEnabled, () => true);
 
   return (
@@ -11,7 +11,7 @@ export function GameSoundButton({ light = false }: { light?: boolean }) {
       aria-pressed={enabled}
       title={enabled ? 'Bisukan efek suara' : 'Aktifkan efek suara'}
       onClick={() => setSoundEnabled(!enabled)}
-      className={`inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2 ${light
+      className={className ?? `inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2 ${light
         ? 'border-[#cbd5cd] text-[#214a3f] hover:bg-[#e6f1e8] focus-visible:outline-[#214a3f]'
         : 'border-white/20 bg-white/10 text-white hover:bg-white/25 focus-visible:outline-white'}`}
     >

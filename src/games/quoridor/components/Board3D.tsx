@@ -38,6 +38,42 @@ const WALL_LEN = 1.84;
 const WALL_THICK = 0.12;
 const WALL_HEIGHT = 0.72;
 const WALL_BASE_Y = 0.02;
+const BOARD_HALF_WIDTH = 4.85;
+const BOARD_TARGET_Y = 0.1;
+const CAMERA_FOV = 40;
+const CAMERA_FRAME = 0.92;
+const TABLE_PITCH = THREE.MathUtils.degToRad(40);
+const TOP_PITCH = THREE.MathUtils.degToRad(82);
+
+function frameBoard(camera: THREE.PerspectiveCamera, yaw: number, pitch: number) {
+  const sinYaw = Math.sin(yaw);
+  const cosYaw = Math.cos(yaw);
+  const sinPitch = Math.sin(pitch);
+  const cosPitch = Math.cos(pitch);
+  const halfHeight = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)) * CAMERA_FRAME;
+  const halfWidth = halfHeight * camera.aspect;
+  let distance = 0;
+
+  // Fit the projected corners including the board rim and pieces.
+  for (const x of [-BOARD_HALF_WIDTH, BOARD_HALF_WIDTH]) {
+    for (const z of [-BOARD_HALF_WIDTH, BOARD_HALF_WIDTH]) {
+      const right = x * cosYaw - z * sinYaw;
+      const forward = x * sinYaw + z * cosYaw;
+      for (const y of [-0.4 - BOARD_TARGET_Y, WALL_BASE_Y + WALL_HEIGHT - BOARD_TARGET_Y]) {
+        const up = y * cosPitch - forward * sinPitch;
+        const depth = forward * cosPitch + y * sinPitch;
+        distance = Math.max(distance, depth + Math.max(Math.abs(right) / halfWidth, Math.abs(up) / halfHeight));
+      }
+    }
+  }
+
+  camera.position.set(
+    distance * cosPitch * sinYaw,
+    BOARD_TARGET_Y + distance * sinPitch,
+    distance * cosPitch * cosYaw,
+  );
+  camera.lookAt(0, BOARD_TARGET_Y, 0);
+}
 
 function cellToWorld(r: number, c: number): { x: number; z: number } {
   return { x: (c - 4) * PITCH, z: (r - 4) * PITCH };
@@ -109,11 +145,11 @@ export function Board3D({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#F4F6FA');
+    scene.background = new THREE.Color('#E7EDF0');
 
-    const initW = Math.max(Math.round(container.clientWidth), 300);
-    const initH = Math.max(Math.round(container.clientHeight), 300);
-    const camera = new THREE.PerspectiveCamera(40, initW / initH, 1, 55);
+    const initW = Math.max(container.clientWidth, 1);
+    const initH = Math.max(container.clientHeight, 1);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, initW / initH, 1, 110);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -151,7 +187,7 @@ export function Board3D({
     const boardGroup = new THREE.Group();
     scene.add(boardGroup);
 
-    const baseGeo = new THREE.BoxGeometry(9.7, 0.36, 9.7);
+    const baseGeo = new THREE.BoxGeometry(BOARD_HALF_WIDTH * 2, 0.36, BOARD_HALF_WIDTH * 2);
     const baseMat = new THREE.MeshStandardMaterial({
       color: '#183B56',
       roughness: 0.72,
@@ -160,7 +196,17 @@ export function Board3D({
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.y = -0.22;
     baseMesh.receiveShadow = true;
+    baseMesh.castShadow = true;
     boardGroup.add(baseMesh);
+
+    const tableShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(22, 22),
+      new THREE.ShadowMaterial({ opacity: 0.14 }),
+    );
+    tableShadow.rotation.x = -Math.PI / 2;
+    tableShadow.position.y = -0.41;
+    tableShadow.receiveShadow = true;
+    scene.add(tableShadow);
 
     const grooveFloorGeo = new THREE.BoxGeometry(9.05, 0.06, 9.05);
     const grooveFloorMat = new THREE.MeshStandardMaterial({
@@ -317,6 +363,7 @@ export function Board3D({
     let lastHoveredWall: { r: number; c: number } | null = null;
     let isInitialSync = true;
     let prevTurnKey = '';
+    let needsRender = true;
 
     const rebuildFinishStrips = (currentState: QuoridorState) => {
       while (finishGroup.children.length > 0) {
@@ -347,6 +394,7 @@ export function Board3D({
     };
 
     const syncVisuals = () => {
+      needsRender = true;
       const {
         state: curState,
         isMyTurn: curTurn,
@@ -547,10 +595,7 @@ export function Board3D({
         propsRef.current.state.players.find(
           (p) => p.id === propsRef.current.myPlayerId,
         )?.seatIndex ?? 0;
-      let currentPitch =
-        propsRef.current.cameraPreset === 'top'
-          ? (82 * Math.PI) / 180
-          : (33 * Math.PI) / 180;
+      let currentPitch = propsRef.current.cameraPreset === 'top' ? TOP_PITCH : TABLE_PITCH;
       let currentYaw = getBaseAzimuthForSeat(
         propsRef.current.state.maxPlayers,
         initMySeat,
@@ -561,14 +606,7 @@ export function Board3D({
       let lastDragPos: { x: number; y: number } | null = null;
       let didDrag = false;
 
-      const initRadius =
-        camera.aspect < 1 ? 12.6 / Math.max(camera.aspect, 0.56) : 14.2;
-      camera.position.set(
-        initRadius * Math.cos(currentPitch) * Math.sin(currentYaw),
-        initRadius * Math.sin(currentPitch),
-        initRadius * Math.cos(currentPitch) * Math.cos(currentYaw),
-      );
-      camera.lookAt(0, 0.1, 0);
+      frameBoard(camera, currentYaw, currentPitch);
       renderer.render(scene, camera);
 
       const raycaster = new THREE.Raycaster();
@@ -678,6 +716,7 @@ export function Board3D({
             lastHoveredWall = null;
             ghostPawnGroup.visible = false;
             ghostWallMesh.visible = false;
+            needsRender = true;
             moveCb({ r: picked.r, c: picked.c });
           }
         } else if (picked.kind === 'wall' && curMode !== 'move') {
@@ -703,6 +742,7 @@ export function Board3D({
             lastHoveredWall = null;
             ghostPawnGroup.visible = false;
             ghostWallMesh.visible = false;
+            needsRender = true;
           }
 
           wallCb(
@@ -724,6 +764,9 @@ export function Board3D({
       };
 
       const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+      const handleContextRestored = () => {
+        needsRender = true;
+      };
 
       const domEl = renderer.domElement;
       domEl.addEventListener('pointerdown', handlePointerDown);
@@ -732,19 +775,21 @@ export function Board3D({
       domEl.addEventListener('pointercancel', handlePointerCancelOrLeave);
       domEl.addEventListener('pointerleave', handlePointerCancelOrLeave);
       domEl.addEventListener('contextmenu', handleContextMenu);
+      domEl.addEventListener('webglcontextrestored', handleContextRestored);
 
       let lastW = initW;
       let lastH = initH;
       const resizeObserver = new ResizeObserver((entries) => {
         const entry = entries[0];
         if (!entry) return;
-        const w = Math.max(Math.round(entry.contentRect.width), 200);
-        const h = Math.max(Math.round(entry.contentRect.height), 200);
+        const w = Math.max(Math.round(entry.contentRect.width), 1);
+        const h = Math.max(Math.round(entry.contentRect.height), 1);
         if (w === lastW && h === lastH) return;
         lastW = w;
         lastH = h;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        frameBoard(camera, currentYaw, currentPitch);
         renderer.setSize(w, h, false);
         renderer.render(scene, camera);
       });
@@ -766,8 +811,7 @@ export function Board3D({
 
         const mySeat = curState.players.find((p) => p.id === curMyId)?.seatIndex ?? 0;
         const baseYaw = getBaseAzimuthForSeat(curState.maxPlayers, mySeat);
-        const basePitch =
-          preset === 'top' ? (82 * Math.PI) / 180 : (33 * Math.PI) / 180;
+        const basePitch = preset === 'top' ? TOP_PITCH : TABLE_PITCH;
 
         const targetYaw = baseYaw + dragYaw;
         const targetPitch = THREE.MathUtils.clamp(
@@ -781,20 +825,18 @@ export function Board3D({
         let yawDelta = targetYaw - currentYaw;
         while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
         while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
-        currentYaw += yawDelta * camAlpha;
-        currentPitch += (targetPitch - currentPitch) * camAlpha;
-
-        const radius = camera.aspect < 1 ? 12.6 / Math.max(camera.aspect, 0.56) : 14.2;
-        camera.position.set(
-          radius * Math.cos(currentPitch) * Math.sin(currentYaw),
-          radius * Math.sin(currentPitch),
-          radius * Math.cos(currentPitch) * Math.cos(currentYaw),
-        );
-        camera.lookAt(0, 0.1, 0);
+        const pitchDelta = targetPitch - currentPitch;
+        if (Math.abs(yawDelta) > 0.0001 || Math.abs(pitchDelta) > 0.0001) {
+          currentYaw += yawDelta * camAlpha;
+          currentPitch += pitchDelta * camAlpha;
+          frameBoard(camera, currentYaw, currentPitch);
+          needsRender = true;
+        }
 
         // Animasi lompatan bidak (arc lerp)
         for (const entry of pawnMap.values()) {
           if (!entry.animating) continue;
+          needsRender = true;
           if (now < entry.animStart) entry.animStart = now;
           const t = Math.max(0, Math.min(1, (now - entry.animStart) / 280));
           const eased = 1 - Math.pow(1 - t, 3);
@@ -811,6 +853,7 @@ export function Board3D({
         // Animasi drop-in tembok
         for (const entry of wallMap.values()) {
           if (!entry.dropping) continue;
+          needsRender = true;
           if (now < entry.dropStart) entry.dropStart = now;
           const t = Math.max(0, Math.min(1, (now - entry.dropStart) / 260));
           const eased = 1 - Math.pow(1 - t, 3);
@@ -822,7 +865,10 @@ export function Board3D({
           }
         }
 
-        renderer.render(scene, camera);
+        if (needsRender) {
+          renderer.render(scene, camera);
+          needsRender = false;
+        }
       };
 
       rafId = requestAnimationFrame(animate);
@@ -836,6 +882,7 @@ export function Board3D({
         domEl.removeEventListener('pointercancel', handlePointerCancelOrLeave);
         domEl.removeEventListener('pointerleave', handlePointerCancelOrLeave);
         domEl.removeEventListener('contextmenu', handleContextMenu);
+        domEl.removeEventListener('webglcontextrestored', handleContextRestored);
 
         scene.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
@@ -863,7 +910,7 @@ export function Board3D({
     <div
       ref={containerRef}
       aria-label="Papan Quoridor 2.5D Interaktif"
-      className="w-full h-full relative overflow-hidden bg-[#F4F6FA]"
+      className="absolute inset-0 overflow-hidden"
     />
   );
 }

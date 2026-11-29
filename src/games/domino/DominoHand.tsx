@@ -51,7 +51,7 @@ export function DominoHand({
   return (
     <section
       aria-label="Kartu domino di tangan Anda"
-      className={`relative z-20 shrink-0 bg-white ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] lg:rounded-xl lg:border lg:p-4 lg:shadow-xs`}
+      className={`game-dock relative z-20 shrink-0 ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] lg:rounded-xl lg:border lg:p-4`}
     >
       {/* Baris 1: Skor kiri, status giliran tengah, sisa tumpukan kanan */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 min-h-[28px]">
@@ -192,7 +192,7 @@ export function DominoHand({
       )}
 
       {/* Daftar kartu di tangan */}
-      <div className="mt-2.5 pt-2 pb-1 flex items-center justify-center flex-wrap gap-1.5 sm:gap-2 overflow-visible min-h-[86px]">
+      <div className="mt-1 flex min-h-[86px] items-center justify-center-safe gap-1.5 overflow-x-auto px-1.5 pb-1 pt-2 sm:gap-2">
         {hand.length === 0 ? (
           <p className="text-xs text-slate-400 py-4">Tidak ada kartu di tangan.</p>
         ) : (

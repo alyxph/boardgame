@@ -26,18 +26,18 @@ export function GuessWhoBoard({
 
   const frameClass =
     boardColor === 'blue'
-      ? 'bg-[#1D74F5] border-[#1251B5]'
-      : 'bg-[#DC2626] border-[#991B1B]';
+      ? 'bg-[#263d64] border-[#203451]'
+      : 'bg-[#793d4b] border-[#65303d]';
 
   const flapClass =
     boardColor === 'blue'
-      ? 'bg-[#155CC9] border-[#0F449C] text-blue-100'
-      : 'bg-[#B91C1C] border-[#7F1D1D] text-red-100';
+      ? 'bg-[#354e77] border-[#233a5d] text-blue-100'
+      : 'bg-[#975364] border-[#743845] text-red-100';
 
   return (
     <div
       className={[
-        'w-full max-w-[720px] mx-auto rounded-2xl border-2 p-2 sm:p-3 shadow-[inset_0_2px_4px_rgba(255,255,255,0.35),0_6px_16px_rgba(15,23,42,0.22)]',
+        'guess-board mx-auto w-full max-w-[760px] rounded-2xl border p-2 shadow-[0_8px_22px_rgba(31,30,56,0.22)] sm:p-4',
         frameClass,
       ].join(' ')}
     >
@@ -68,7 +68,7 @@ export function GuessWhoBoard({
                       ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-300 shadow-md scale-[1.02]'
                       : isGuessCandidate
                         ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-300 shadow-md scale-[1.02]'
-                        : 'bg-white border-amber-300 shadow-[0_2px_5px_rgba(0,0,0,0.25)] hover:brightness-98',
+                        : 'bg-white border-white/80 shadow-sm hover:brightness-98',
                 ].join(' ')}
               >
                 {isFlipped ? (
@@ -85,8 +85,8 @@ export function GuessWhoBoard({
                     <div className="flex-1 min-h-0 p-[2px] sm:p-1 bg-white">
                       <CardArt item={item} className="w-full h-full" />
                     </div>
-                    <div className="shrink-0 bg-[#183B56] text-white py-0.5 px-1 text-center">
-                      <span className="block text-[10px] sm:text-[11px] font-bold tracking-tight leading-tight truncate">
+                    <div className="guess-card-label shrink-0 px-1 py-1.5 text-center text-white">
+                      <span className="block truncate leading-tight">
                         {item.name}
                       </span>
                     </div>
@@ -104,7 +104,7 @@ export function GuessWhoBoard({
                   }}
                   aria-label={`Perbesar ${item.name}`}
                   title={`Detail ${item.name}`}
-                  className="absolute top-1 right-1 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-white/90 hover:bg-white border border-slate-300 text-[#183B56] shadow-xs flex items-center justify-center"
+                  className="guess-inspect absolute right-1 top-1 z-10 flex items-center justify-center rounded-full border border-slate-300 bg-white/90 shadow-xs hover:bg-white"
                 >
                   <svg
                     viewBox="0 0 20 20"

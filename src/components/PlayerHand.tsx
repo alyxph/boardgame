@@ -104,7 +104,7 @@ export function PlayerHand({
   return (
     <section
       aria-label="Kartu di tangan Anda"
-      className={`relative z-20 shrink-0 overflow-visible bg-white ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] lg:rounded-xl lg:border lg:p-4 lg:shadow-xs`}
+      className={`game-dock relative z-20 shrink-0 overflow-visible ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] lg:rounded-xl lg:border lg:p-4`}
     >
       {/* Info kartu terpilih & tombol aksi mengambang di HP agar tinggi panel kartu tetap stabil dan papan tidak mengecil */}
       {showSecondaryRow && (
@@ -213,7 +213,7 @@ export function PlayerHand({
       </div>
 
       {/* Kipas kartu melengkung seperti memegang kartu asli; kartu terpilih timbul tegak di depan */}
-        <div className="relative flex items-end justify-center pt-5 pb-4 sm:pt-5 sm:pb-5 overflow-visible min-h-[132px] sm:min-h-[154px]">
+        <div className="relative flex min-h-[124px] items-end justify-center overflow-visible pb-3 pt-4 sm:min-h-[154px] sm:pb-5 sm:pt-5">
           {hand.length === 0 ? (
             <p className="text-xs text-slate-400 py-4">Tidak ada kartu di tangan.</p>
           ) : (

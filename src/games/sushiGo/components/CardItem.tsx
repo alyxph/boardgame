@@ -55,9 +55,9 @@ export function CardItem({ card, selected = false, compact = false, disabled, on
   const info = CARD_INFO[card.type];
   const attached = 'wasabiAttached' in card && card.wasabiAttached;
   const className = [
-    'relative bg-white border-2 rounded-xl overflow-hidden text-left transition-colors shrink-0',
+    'relative border-2 rounded-xl overflow-hidden text-left transition-colors shrink-0',
     compact ? 'w-[86px] min-h-[112px]' : 'w-[118px] min-h-[158px]',
-    selected ? 'border-[#183B56] ring-2 ring-[#183B56]/20' : 'border-slate-200',
+    selected ? 'border-[#78394c] bg-rose-50 ring-2 ring-[#78394c]/20' : 'border-slate-200 bg-white',
     onClick && !disabled ? 'hover:border-slate-400' : '',
     disabled ? 'opacity-60' : '',
   ].join(' ');
@@ -65,12 +65,12 @@ export function CardItem({ card, selected = false, compact = false, disabled, on
     <>
       <span className="absolute inset-x-0 top-0 h-1.5" style={{ backgroundColor: info.color }} />
       <div className={compact ? 'px-2 pt-3 pb-2' : 'px-2.5 pt-4 pb-2.5'}>
-        <p className={`${compact ? 'text-[11px]' : 'text-xs'} font-extrabold leading-tight text-[#183B56] min-h-7`}>{info.name}</p>
+        <p className={`${compact ? 'text-xs' : 'text-sm'} min-h-7 font-extrabold leading-tight text-[#633945]`}>{info.name}</p>
         <div className="flex justify-center py-1"><SushiIcon card={card} /></div>
         <p className={`${compact ? 'text-[10px]' : 'text-[11px]'} font-semibold text-slate-600 leading-tight`}>{attached ? `${info.shortRule} · Wasabi x3` : info.shortRule}</p>
       </div>
       {selected && <span className="absolute right-1.5 top-2 rounded-full bg-[#183B56] px-1.5 py-0.5 text-[10px] font-bold text-white">Dipilih</span>}
     </>
   );
-  return onClick ? <button type="button" className={className} disabled={disabled} onClick={onClick}>{content}</button> : <div className={className}>{content}</div>;
+  return onClick ? <button type="button" className={className} aria-pressed={selected} disabled={disabled} onClick={onClick}>{content}</button> : <div className={className}>{content}</div>;
 }

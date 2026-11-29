@@ -119,7 +119,7 @@ export function DominoBoard({
     state.lastMove?.action === 'play' ? state.lastMove.tile?.id : null;
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#102A43] border-2 border-[#0B1E33] ring-1 ring-inset ring-amber-300/35 rounded-xl shadow-md p-2.5 sm:p-4 text-white overflow-hidden">
+    <div className="domino-tabletop flex h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl border p-2.5 text-white ring-1 ring-inset ring-amber-300/35 sm:p-4 lg:min-h-[420px]">
       {/* Baris lawan & info ujung rantai */}
       <div className="shrink-0 flex flex-col gap-2 pb-2 border-b border-white/10">
         <div className="flex items-center justify-center flex-wrap gap-1.5">
@@ -132,13 +132,13 @@ export function DominoBoard({
           ))}
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[11px]">
+        <div className="grid grid-cols-3 items-center gap-1 text-center text-xs">
           <span className="px-2 py-0.5 rounded bg-white/10 font-semibold text-slate-200 tabular-nums">
             Ujung Kiri: {state.leftEnd ?? '—'}
           </span>
-          <span className="text-slate-300 font-medium">
+          <span className="text-amber-50 font-semibold">
             Ronde {state.roundNumber}
-            {state.mode === 'team2v2' ? ' • Tim 2 vs 2' : ' • Solo'}
+            <span className="block font-medium text-amber-100/80">{state.mode === 'team2v2' ? 'Tim 2 vs 2' : 'Solo'}</span>
           </span>
           <span className="px-2 py-0.5 rounded bg-white/10 font-semibold text-slate-200 tabular-nums">
             Ujung Kanan: {state.rightEnd ?? '—'}
@@ -147,11 +147,11 @@ export function DominoBoard({
       </div>
 
       {/* Area meja rantai kartu domino */}
-      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center py-3 px-1">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center-safe py-3 px-1">
         {state.board.length === 0 ? (
           <div className="text-center space-y-3 py-6">
-            <p className="text-xs sm:text-sm text-slate-300">
-              Meja masih kosong. Pemain pertama menaruh kartu pembuka.
+            <p className="text-sm font-medium text-amber-50">
+              {isMyTurn ? 'Pilih ubin untuk membuka ronde.' : 'Menunggu ubin pembuka.'}
             </p>
             {isMyTurn && selectedTile && (
               <button

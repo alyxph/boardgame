@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GameHeader } from '../../components/GameHeader';
 import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
-import { GameSoundButton } from '../../components/GameSoundButton';
 import { getSequenceCues } from '../../audio/gameSoundCues';
 import { useGameSounds } from '../../audio/useGameSounds';
 import type {
@@ -472,77 +472,17 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
   const teams = getTeamsForCount(gameState.teamCount);
 
   return (
-    <div className="h-[100dvh] lg:h-auto lg:min-h-screen flex flex-col overflow-hidden lg:overflow-visible bg-[#F4F6FA]">
-      <header className="shrink-0 bg-[#183B56] text-white border-b border-[#122D42]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={handleGoHome}
-              title="Kembali ke Beranda"
-              className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85 transition-opacity"
-            >
-              SEQUENCE
-            </button>
-            <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded shrink-0">
-              {gameState.roomCode}
-            </span>
-            {myPlayer && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs bg-white/10 px-2.5 py-0.5 rounded truncate">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    myPlayer.team === 'blue'
-                      ? 'bg-blue-400'
-                      : myPlayer.team === 'green'
-                        ? 'bg-emerald-400'
-                        : 'bg-red-400'
-                  }`}
-                />
-                {myPlayer.name} — {TEAM_LABELS[myPlayer.team]}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  connectionStatus === 'connected'
-                    ? 'bg-emerald-400'
-                    : connectionStatus === 'connecting'
-                      ? 'bg-amber-400'
-                      : 'bg-red-400'
-                }`}
-              />
-              <span className="hidden sm:inline">
-                {connectionStatus === 'connected'
-                  ? 'Terhubung'
-                  : connectionStatus === 'connecting'
-                    ? 'Menghubungkan'
-                    : 'Terputus'}
-              </span>
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setShowMobileInfo(true)}
-              className="lg:hidden text-xs font-semibold px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 transition-colors"
-            >
-              Info
-            </button>
-            <GameGuideButton className="hidden lg:inline-flex" />
-            <GameSoundButton />
-
-            <button
-              type="button"
-              onClick={handleLeaveRoom}
-              className="text-xs font-semibold px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 transition-colors"
-            >
-              {role === 'host' ? 'Tutup Room' : 'Keluar'}
-            </button>
-          </div>
-        </div>
-      </header>
+    <div className="game-table h-[100dvh] lg:h-auto lg:min-h-screen flex flex-col overflow-hidden lg:overflow-visible" data-game="sequence">
+      <GameHeader
+        title="Sequence"
+        room={gameState.roomCode}
+        details={myPlayer ? `${myPlayer.name} · ${TEAM_LABELS[myPlayer.team]}` : undefined}
+        connection={connectionStatus}
+        onBack={handleGoHome}
+        onInfo={() => setShowMobileInfo(true)}
+        onLeave={handleLeaveRoom}
+        leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}
+      />
 
       {/* Banner reconnecting otomatis untuk Host maupun Client */}
       {reconnectBanner}
@@ -611,7 +551,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
               className={
                 boardZoomed
                   ? 'flex-1 min-h-0 flex overflow-auto items-start justify-start px-1 py-1 lg:block lg:p-0'
-                  : 'flex-1 min-h-0 flex items-center justify-center px-1.5 py-1.5 lg:block lg:p-0'
+                  : 'sequence-board-fit flex-1 min-h-0 flex items-center justify-center px-1.5 py-1.5 lg:block lg:p-0'
               }
             >
               <GameBoard

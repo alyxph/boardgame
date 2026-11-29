@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
+import { GameHeader } from '../../components/GameHeader';
+import { useGameGuideOnStart } from '../../components/GameGuide';
 import { useGameSounds } from '../../audio/useGameSounds';
 import type { GameCue } from '../../audio/gameAudio';
 import { getOrCreatePlayerId, setSessionPlayerId } from '../../network/roomCode';
@@ -447,33 +448,15 @@ export function QuoridorApp({
     const canStart = gameState.players.length === gameState.maxPlayers;
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
-        <header className="bg-[#183B56] text-white border-b border-[#122D42]">
-          <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleGoHome}
-                className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85"
-              >
-                QUORIDOR
-              </button>
-              <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded">
-                {gameState.roomCode}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <GameGuideButton />
-              <button
-                type="button"
-                onClick={handleLeaveRoom}
-                className="text-xs font-semibold px-2.5 py-1 rounded bg-white/10 hover:bg-white/20"
-              >
-                {role === 'host' ? 'Tutup Room' : 'Keluar'}
-              </button>
-            </div>
-          </div>
-        </header>
+      <div className="game-table min-h-screen flex flex-col" data-game="quoridor">
+        <GameHeader
+          title="Quoridor"
+          room={gameState.roomCode}
+          sound={false}
+          onBack={handleGoHome}
+          onLeave={handleLeaveRoom}
+          leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}
+        />
 
         {reconnectBanner}
 
@@ -632,7 +615,7 @@ export function QuoridorApp({
   const winner = gameState.players.find((p) => p.id === gameState.winnerId) ?? null;
 
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden bg-[#F4F6FA]">
+    <div className="game-table h-[100dvh] flex flex-col overflow-hidden" data-game="quoridor">
       <GameHUD
         state={gameState}
         myPlayerId={myId}
@@ -649,7 +632,7 @@ export function QuoridorApp({
       />
 
       {/* Canvas 3D Three.js memenuhi seluruh area tengah viewport */}
-      <main className="flex-1 min-h-0 relative">
+      <main className="quoridor-stage relative flex-1">
         <Board3D
           state={gameState}
           myPlayerId={myId}
@@ -685,8 +668,8 @@ export function QuoridorApp({
 
         {/* Notifikasi aksi terakhir tipis di pojok kiri atas canvas */}
         {gameState.logs.length > 0 && (
-          <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 max-w-[260px] sm:max-w-sm rounded-lg bg-white/90 border border-slate-200 px-2.5 py-1 shadow-xs">
-            <p className="text-[11px] font-medium text-[#183B56] truncate">
+          <div className="quoridor-log pointer-events-none absolute left-2.5 top-2.5 z-10">
+            <p className="line-clamp-2">
               {gameState.logs[gameState.logs.length - 1]}
             </p>
           </div>

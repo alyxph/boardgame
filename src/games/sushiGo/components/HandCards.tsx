@@ -15,12 +15,12 @@ interface HandCardsProps {
 export function HandCards(props: HandCardsProps) {
   const needed = props.chopsticksMode ? 2 : 1;
   return (
-    <section className="border-t border-slate-200 bg-white/95 backdrop-blur px-3 py-3 sm:px-5">
+    <section className="game-dock sushi-hand sticky bottom-0 z-20 border-t px-3 pt-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] sm:px-5">
       <div className="mx-auto max-w-6xl">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-extrabold text-[#183B56]">Kartu Tangan Anda</h2>
-            <p className="text-xs text-slate-500">{props.locked ? 'Pilihan terkunci. Menunggu pemain lain.' : `Pilih ${needed} kartu lalu konfirmasi.`}</p>
+            <p className="text-sm text-slate-600">{props.locked ? 'Menunggu pilihan pemain lain.' : `${props.selectedIds.length}/${needed} kartu dipilih`}</p>
           </div>
           <div className="flex items-center gap-2">
             {props.canUseChopsticks && !props.locked && (
@@ -29,7 +29,7 @@ export function HandCards(props: HandCardsProps) {
                 Pakai Chopsticks
               </label>
             )}
-            <button type="button" onClick={props.onConfirm} disabled={props.locked || props.selectedIds.length !== needed} className="min-h-10 rounded-lg bg-[#183B56] px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" onClick={props.onConfirm} disabled={props.locked || props.selectedIds.length !== needed} className="min-h-11 rounded-lg bg-[#633945] px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
               {props.locked ? 'Sudah Siap' : 'Konfirmasi Pilihan'}
             </button>
           </div>

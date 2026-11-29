@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { GameHeader } from '../../components/GameHeader';
 import { ModePicker, PlaySetup } from '../../components/PlaySetup';
-import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
-import { GameSoundButton } from '../../components/GameSoundButton';
+import { useGameGuideOnStart } from '../../components/GameGuide';
 import { getGuessCues } from '../../audio/gameSoundCues';
 import { useGameSounds } from '../../audio/useGameSounds';
 import type { ConnectionStatus } from '../../types/game';
@@ -570,32 +570,15 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   // --- 2. RUANG TUNGGU P2P ---
   if (gameState.phase === 'waiting') {
     return (
-      <div className="play-page room-page flex flex-col">
-        <header className="bg-[#183B56] text-white border-b border-[#122D42]">
-          <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleGoHome}
-                title="Kembali ke Beranda"
-                className="font-bold tracking-tight hover:opacity-85 transition-opacity"
-              >
-                GUESS WHAT?
-              </button>
-              <span className="text-xs font-mono bg-white/15 px-2.5 py-1 rounded">
-                {gameState.roomCode}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleLeaveRoom}
-              className="text-xs font-semibold px-3 py-1.5 rounded bg-white/10 hover:bg-white/20"
-            >
-              {role === 'host' ? 'Tutup Room' : 'Keluar'}
-            </button>
-            <GameGuideButton />
-          </div>
-        </header>
+      <div className="game-table play-page room-page flex flex-col" data-game="guesswho">
+        <GameHeader
+          title="Guess What?"
+          room={gameState.roomCode}
+          sound={false}
+          onBack={handleGoHome}
+          onLeave={handleLeaveRoom}
+          leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}
+        />
 
         <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-4">
           <section className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -749,38 +732,15 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       : null;
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
-        <header className="sticky top-0 z-30 bg-[#183B56] text-white border-b border-[#122D42]">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleGoHome}
-                title="Kembali ke Beranda"
-                className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85 transition-opacity"
-              >
-                GUESS WHAT?
-              </button>
-              <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded">
-                {gameState.vsBot ? 'VS BOT' : gameState.roomCode}
-              </span>
-              <span className="hidden sm:inline text-[11px] font-semibold bg-white/10 px-2 py-0.5 rounded">
-                {themeMeta.label}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <GameGuideButton />
-              <GameSoundButton />
-              <button
-                type="button"
-                onClick={handleLeaveRoom}
-                className="text-xs font-semibold px-2.5 py-1 rounded bg-white/10 hover:bg-white/20"
-              >
-                Keluar
-              </button>
-            </div>
-          </div>
-        </header>
+      <div className="game-table min-h-screen flex flex-col" data-game="guesswho">
+        <GameHeader
+          title="Guess What?"
+          room={gameState.vsBot ? 'VS BOT' : gameState.roomCode}
+          details={themeMeta.label}
+          sticky
+          onBack={handleGoHome}
+          onLeave={handleLeaveRoom}
+        />
 
         <main className="flex-1 max-w-5xl w-full mx-auto px-2.5 sm:px-4 py-4 space-y-3">
           {mySecretChar ? (
@@ -870,53 +830,20 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
-      <header className="sticky top-0 z-30 bg-[#183B56] text-white border-b border-[#122D42]">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={handleGoHome}
-              title="Kembali ke Beranda"
-              className="font-bold tracking-tight text-sm sm:text-base hover:opacity-85 transition-opacity"
-            >
-              GUESS WHAT?
-            </button>
-            <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded shrink-0">
-              {gameState.vsBot ? 'VS BOT' : gameState.roomCode}
-            </span>
-            <span className="hidden sm:inline text-[11px] font-semibold bg-white/10 px-2 py-0.5 rounded shrink-0">
-              {themeMeta.shortLabel}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-[11px] font-semibold bg-white/10 px-2 py-1 rounded">
-              Lawan: {gameState.opponentRemainingCount}/24
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowHistorySheet(true)}
-              className="text-xs font-semibold px-2.5 py-1 rounded bg-white/15 hover:bg-white/25"
-            >
-              Riwayat ({gameState.history.length})
-            </button>
-            <GameGuideButton />
-            <GameSoundButton />
-            <button
-              type="button"
-              onClick={handleLeaveRoom}
-              className="text-xs font-semibold px-2.5 py-1 rounded bg-white/10 hover:bg-white/20"
-            >
-              Keluar
-            </button>
-          </div>
-        </div>
-      </header>
+    <div className="game-table min-h-screen flex flex-col" data-game="guesswho">
+      <GameHeader
+        title="Guess What?"
+        room={gameState.vsBot ? 'VS BOT' : gameState.roomCode}
+        details={themeMeta.shortLabel}
+        sticky
+        onBack={handleGoHome}
+        action={{ icon: 'history', label: `Riwayat (${gameState.history.length})`, onClick: () => setShowHistorySheet(true) }}
+        onLeave={handleLeaveRoom}
+      />
 
       {/* Strip Kartu Rahasia Anda + Status Giliran */}
       <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2.5">
-        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3 shadow-xs">
+        <div className="game-panel flex items-center justify-between gap-2 px-3 py-2.5">
           <button
             type="button"
             disabled={!mySecretChar}
@@ -932,24 +859,21 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                Kartu Rahasia Anda
+              <p className="text-xs font-semibold text-slate-600">
+                Kartu rahasia
               </p>
               <div className="flex items-center gap-1.5">
                 <p className="text-sm sm:text-base font-extrabold text-[#183B56] truncate">
                   {mySecretChar?.name ?? '-'}
                 </p>
-                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-[#183B56] shrink-0">
-                  Detail
-                </span>
               </div>
             </div>
           </button>
 
-          <div className="text-right shrink-0">
+          <div className="min-w-0 max-w-[54%] text-right">
             <span
               className={[
-                'inline-block text-[11px] font-bold px-2.5 py-1 rounded-md',
+                'block truncate rounded-lg px-2.5 py-1 font-bold text-xs',
                 isMyTurn
                   ? 'bg-[#1D74F5] text-white'
                   : isDefenderAnswering
@@ -965,9 +889,10 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
                     ? 'Giliran Anda'
                     : `Giliran ${opponent?.name ?? 'Lawan'}`}
             </span>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Papan Anda: {myOpenCount}/24 terbuka
-            </p>
+            <div className="guess-summary-stats mt-1">
+              <span>Anda {myOpenCount}/{themeItems.length}</span>
+              <span>Lawan {gameState.opponentRemainingCount}/{themeItems.length}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1075,7 +1000,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       </main>
 
       {/* Dock Aksi Bawah (Sticky di HP & Desktop) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 bg-white border-t border-slate-200 px-3 pt-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom))] shadow-[0_-4px_14px_rgba(15,23,42,0.08)]">
+      <div className="game-dock guess-dock fixed inset-x-0 bottom-0 z-30 border-t px-3 pt-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom))]">
         <div className="max-w-3xl mx-auto">
           {gameState.phase === 'finished' ? (
             <div className="flex items-center justify-between gap-2">
@@ -1379,6 +1304,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         <div
           role="dialog"
           aria-modal="true"
+          aria-label="Riwayat Tanya-Jawab"
           className="fixed inset-0 z-40 bg-slate-900/45 flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setShowHistorySheet(false)}
         >

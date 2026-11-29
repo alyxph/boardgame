@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import { GameGuideButton } from '../../../components/GameGuide';
+import { GameHeader } from '../../../components/GameHeader';
 import type { ConnectionStatus } from '../../../types/game';
 
 interface MarrakechLobbyProps {
@@ -46,27 +46,8 @@ export function MarrakechLobby({
   onGoHome,
 }: MarrakechLobbyProps) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
-      <header className="bg-[#183B56] text-white border-b border-[#122D42]">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onGoHome}
-              className="text-xs font-semibold px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 transition-colors"
-            >
-              ← Beranda
-            </button>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold tracking-tight">MARRAKECH</h1>
-              <p className="text-[11px] text-slate-300">
-                Papan Pasar 7×7 • 2–4 Pemain P2P + Bot AI
-              </p>
-            </div>
-          </div>
-          <GameGuideButton />
-        </div>
-      </header>
+    <div className="game-table flex min-h-dvh flex-col" data-game="marrakech">
+      <GameHeader title="Marrakech" details="2–4 pemain" sound={false} onBack={onGoHome} />
 
       <main className="flex-1 max-w-lg w-full mx-auto px-4 py-6 sm:py-8 space-y-5">
         {hostClosedInfo && (

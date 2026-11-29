@@ -1,4 +1,4 @@
-import { GameGuideButton } from '../../../components/GameGuide';
+import { GameHeader } from '../../../components/GameHeader';
 import type { SushiSanitizedState } from '../types';
 
 export type SushiLobbyMode = 'bot' | 'create' | 'join';
@@ -27,8 +27,8 @@ interface LobbyProps {
 export function Lobby(props: LobbyProps) {
   if (props.state?.phase === 'waiting') {
     return (
-      <div className="min-h-screen bg-[#F4F6FA]">
-        <LobbyHeader onBack={props.onBack} />
+      <div className="game-table min-h-dvh" data-game="sushigo">
+        <GameHeader title="Sushi Go!" room={props.state.roomCode} sound={false} onBack={props.onBack} />
         <main className="mx-auto max-w-2xl px-4 py-7">
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 bg-slate-50 p-5">
@@ -52,8 +52,8 @@ export function Lobby(props: LobbyProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6FA]">
-      <LobbyHeader onBack={props.onBack} />
+    <div className="game-table min-h-dvh" data-game="sushigo">
+      <GameHeader title="Sushi Go!" details="2–5 pemain · 3 ronde" sound={false} onBack={props.onBack} />
       <main className="mx-auto max-w-lg px-4 py-7">
         <div className="mb-5 text-center"><h2 className="text-2xl font-black text-[#183B56]">Sushi Go!</h2><p className="mt-1 text-sm text-slate-600">Pilih kartu, oper tangan, dan kumpulkan kombinasi terbaik.</p></div>
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -64,25 +64,9 @@ export function Lobby(props: LobbyProps) {
             {props.mode === 'bot' && <div><label htmlFor="sushi-bots" className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">Jumlah Lawan</label><select id="sushi-bots" value={props.botCount} onChange={(event) => props.setBotCount(Number(event.target.value))} className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#183B56]"><option value={1}>1 Bot (2 pemain)</option><option value={2}>2 Bot (3 pemain)</option><option value={3}>3 Bot (4 pemain)</option><option value={4}>4 Bot (5 pemain)</option></select></div>}
             {props.error && <p className="rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{props.error}</p>}
             <button type="submit" className="w-full rounded-xl bg-[#183B56] py-3 text-sm font-bold text-white">{props.mode === 'bot' ? 'Main Sekarang' : props.mode === 'create' ? 'Buat Room' : 'Gabung Room'}</button>
-            <p className="text-center text-xs leading-relaxed text-slate-500">Berjalan langsung antar-browser dengan PeerJS. Host menjadi sumber kebenaran permainan.</p>
           </form>
         </section>
       </main>
     </div>
-  );
-}
-
-function LobbyHeader({ onBack }: { onBack: () => void }) {
-  return (
-    <header className="bg-[#183B56] text-white">
-      <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
-        <button type="button" onClick={onBack} className="rounded bg-white/10 px-2.5 py-1 text-xs font-bold">Kembali</button>
-        <div className="flex-1">
-          <h1 className="font-extrabold">SUSHI GO!</h1>
-          <p className="text-xs text-slate-300">2–5 Pemain · 3 Ronde · P2P + Bot</p>
-        </div>
-        <GameGuideButton />
-      </div>
-    </header>
   );
 }

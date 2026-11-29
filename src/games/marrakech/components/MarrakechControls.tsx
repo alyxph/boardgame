@@ -57,7 +57,7 @@ export function MarrakechControls({
     <section
       aria-label="Kontrol Giliran Marrakech"
       className={[
-        'bg-white border-t border-slate-200 px-3 py-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] lg:rounded-xl lg:border lg:p-4 lg:shadow-xs space-y-2',
+        'game-dock space-y-2 border-t px-3 py-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:rounded-xl lg:border lg:p-4',
         isMyTurn && state.phase === 'playing' ? 'border-t-2 border-t-[#183B56]' : '',
       ].join(' ')}
     >
@@ -106,7 +106,7 @@ export function MarrakechControls({
         </div>
       </div>
 
-      <p className="text-xs text-slate-600 text-center">{phaseText}</p>
+      <p className="text-center text-sm text-slate-700">{phaseText}</p>
 
       {/* Tombol Aksi Sesuai Fase */}
       {isMyTurn && state.phase === 'playing' && (

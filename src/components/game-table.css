@@ -1,0 +1,342 @@
+.game-table {
+  --table-top: #1c382d;
+  --table-accent: #e9bb82;
+  --table-ink: #213d31;
+  --table-surface: #f0f3eb;
+  --table-panel: #fffefa;
+  --table-line: #d6dfd4;
+  background: var(--table-surface);
+}
+
+.game-table[data-game='domino'] {
+  --table-top: #382b23;
+  --table-accent: #efbf7c;
+  --table-ink: #513a2c;
+  --table-surface: #f3eee5;
+  --table-line: #e2d8c8;
+}
+
+.game-table[data-game='guesswho'] {
+  --table-top: #312a49;
+  --table-accent: #ddd0ff;
+  --table-ink: #43355d;
+  --table-surface: #f1eef7;
+  --table-line: #dfd8e9;
+}
+
+.game-table[data-game='quoridor'] {
+  --table-top: #19364a;
+  --table-accent: #f5ce9b;
+  --table-ink: #19364a;
+  --table-surface: #e9eef1;
+  --table-line: #d4dfe5;
+}
+
+.game-table[data-game='marrakech'] {
+  --table-top: #4d2e28;
+  --table-accent: #f3c392;
+  --table-ink: #683f31;
+  --table-surface: #f4ece2;
+  --table-line: #e5d5c4;
+}
+
+.game-table[data-game='sushigo'] {
+  --table-top: #582f38;
+  --table-accent: #ffccba;
+  --table-ink: #633945;
+  --table-surface: #f6eeea;
+  --table-line: #e8d8d2;
+}
+
+.game-header {
+  position: relative;
+  z-index: 30;
+  flex: none;
+  border-bottom: 1px solid var(--table-line, #d6dfd4);
+}
+
+.game-header-sticky {
+  position: sticky;
+  top: 0;
+}
+
+.game-header-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .45rem;
+  padding: .4rem max(.625rem, calc((100% - 76rem) / 2));
+  background: var(--table-top, #1c382d);
+  color: #fffdf8;
+}
+
+.game-header-identity { min-width: 0; }
+
+.game-header-title {
+  color: inherit;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.1rem, 1rem + 1.15vw, 1.85rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+
+.game-header-title button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-header-meta {
+  display: flex;
+  align-items: center;
+  gap: .42rem;
+  min-width: 0;
+  min-height: 1.1rem;
+  color: #fffdf8d9;
+  font-size: .75rem;
+}
+
+.game-room-code {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  min-width: 0;
+  color: inherit;
+  font-weight: 650;
+}
+
+button.game-room-code { min-height: 1.5rem; }
+button.game-room-code:hover { color: var(--table-accent, #e9bb82); }
+.game-room-code svg { flex: none; width: .75rem; height: .75rem; }
+
+.game-header-detail {
+  display: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-header-meta[data-has-room='false'] .game-header-detail { display: block; }
+
+.game-connection {
+  flex: none;
+  width: .45rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #f1b4ac;
+}
+
+.game-connection[data-connection='connected'] { background: #98e0b8; }
+.game-connection[data-connection='connecting'] { background: #f6cd8d; }
+
+.game-header-actions {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
+}
+
+.game-header-action {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  border: 1px solid #fff3;
+  border-radius: .65rem;
+  background: #fff1;
+  color: inherit;
+  font-size: .875rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.game-header-action svg { flex: none; width: 1.2rem; height: 1.2rem; }
+.game-header-action span { display: none; }
+.game-header-action-primary {
+  border-color: transparent;
+  background: var(--table-accent, #e9bb82);
+  color: var(--table-top, #1c382d);
+}
+.game-header-leave { color: #ffe0d8; }
+.game-header-guide-desktop { display: none; }
+
+@media (hover: hover) {
+  .game-header-action:hover { background: #fff3; }
+  .game-header-action-primary:hover { background: #fff1dc; }
+}
+
+.game-header button:focus-visible {
+  outline: 2px solid var(--table-accent, #e9bb82);
+  outline-offset: 2px;
+}
+
+.game-dock {
+  background: var(--table-panel);
+  box-shadow: 0 -3px 20px #1b2b2c12;
+}
+
+.game-dock:where(footer),
+.game-dock:where(.sushi-hand, .guess-dock) { border-color: var(--table-line); }
+
+.game-panel {
+  border: 1px solid var(--table-line);
+  border-radius: 1rem;
+  background: var(--table-panel);
+  box-shadow: 0 6px 18px #252d2b0c;
+}
+
+.game-playing-surface {
+  background: radial-gradient(ellipse at 55% 20%, #3a6254, #193d34 72%);
+  border-color: #18382d;
+  box-shadow: 0 8px 22px #1a382a30;
+}
+
+.sequence-board-fit .sequence-board [role='grid'] { min-height: 0; }
+
+@media (max-width: 63.999rem) {
+  .sequence-board-fit { container-type: size; }
+  .sequence-board-fit .sequence-board {
+    width: min(100%, 41.25rem, 91cqh);
+    height: auto;
+    max-height: none;
+    aspect-ratio: 10 / 11;
+  }
+}
+
+.domino-tabletop {
+  background:
+    repeating-linear-gradient(24deg, #24171110 0 1px, transparent 1px 5px),
+    radial-gradient(ellipse at 50% 30%, #66513e, #302820 80%);
+  border-color: #493828;
+  box-shadow: 0 8px 22px #412c2530;
+}
+
+.guess-card-label {
+  background: var(--table-ink);
+  font-size: clamp(.6875rem, 2.8vw, .875rem);
+  font-weight: 700;
+}
+
+.guess-summary-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .2rem .5rem;
+  font-size: .75rem;
+  color: var(--table-ink);
+}
+
+.guess-board .guess-inspect {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--table-ink);
+}
+
+.quoridor-status {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-width: 0;
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: .45rem .65rem;
+}
+
+.quoridor-turn {
+  flex: 0 0 auto;
+  max-width: 46%;
+  overflow: hidden;
+  padding: .36rem .55rem;
+  border-radius: .65rem;
+  background: #dce6ed;
+  color: var(--table-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .8125rem;
+  font-weight: 750;
+}
+
+.quoridor-turn[data-active='true'] {
+  background: var(--table-top);
+  color: #fffdf8;
+}
+
+.quoridor-stage {
+  width: min(100% - 1rem, 76rem);
+  min-height: 0;
+  margin: .5rem auto;
+  overflow: hidden;
+  border: 1px solid #c7d6df;
+  border-radius: 1rem;
+  background: #e7edf0;
+}
+
+.quoridor-log {
+  max-width: calc(100% - 1.25rem);
+  overflow: hidden;
+  padding: .35rem .6rem;
+  border: 1px solid var(--table-line);
+  border-radius: .65rem;
+  background: var(--table-panel);
+  color: var(--table-ink);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.quoridor-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .4rem;
+}
+
+.quoridor-mode {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  border: 1px solid var(--table-line);
+  border-radius: .7rem;
+  background: #eef3f5;
+  color: var(--table-ink);
+  font-size: .8125rem;
+  font-weight: 750;
+}
+
+.quoridor-mode svg { flex: none; width: 1.1rem; height: 1.1rem; }
+.quoridor-mode:not(:disabled):hover { border-color: #7295ac; }
+.quoridor-mode[aria-pressed='true'] { background: var(--table-top); color: white; }
+.quoridor-mode[data-wall][aria-pressed='true'] { background: #864514; border-color: #864514; }
+.quoridor-mode:disabled { opacity: .52; }
+
+@media (min-width: 24rem) and (max-width: 34.999rem) {
+  .game-header-action .game-header-short-label { display: inline; }
+  .game-header-action-primary:has(.game-header-short-label) { padding-inline: .5rem; }
+}
+
+@media (min-width: 35rem) {
+  .game-header-bar { gap: 1rem; padding-inline: max(1rem, calc((100% - 76rem) / 2)); }
+  .game-header-actions { gap: .4rem; }
+  .game-header-meta > .game-header-detail { display: block; }
+  .game-header-action-primary, .game-header-leave { padding-inline: .75rem; }
+  .game-header-action span:not(.game-header-short-label) { display: inline; }
+}
+
+@media (min-width: 64rem) {
+  .game-header-guide-desktop { display: inline-flex; }
+  .game-header-info { display: none; }
+  .game-dock { box-shadow: 0 6px 18px #252d2b12; }
+}
+
+@media (max-width: 22rem) {
+  .game-header-bar { gap: .3rem; padding-inline: .5rem; }
+  .game-header-title { font-size: 1.075rem; }
+  .game-header-actions { gap: .125rem; }
+  .quoridor-mode { gap: .2rem; font-size: .75rem; }
+}

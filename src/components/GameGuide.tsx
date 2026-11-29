@@ -75,19 +75,20 @@ export function useGameGuideOnStart(isPlaying: boolean) {
   }, [isPlaying, guide]);
 }
 
-export function GameGuideButton({ inInfo = false, className = '' }: { inInfo?: boolean; className?: string }) {
+export function GameGuideButton({ inInfo = false, className = '', icon }: { inInfo?: boolean; className?: string; icon?: ReactNode }) {
   const guide = useContext(GameGuideContext);
   return (
     <button
       type="button"
       aria-haspopup="dialog"
       aria-label={inInfo ? undefined : 'Info: Panduan Bermain'}
+      title={icon ? 'Panduan bermain' : undefined}
       onClick={() => guide?.open()}
-      className={inInfo
+      className={icon ? className : inInfo
         ? `rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-[#183B56] hover:bg-blue-100 ${className}`
         : `shrink-0 rounded bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-white/25 ${className}`}
     >
-      {inInfo ? 'Panduan Bermain' : 'Info'}
+      {icon ?? (inInfo ? 'Panduan Bermain' : 'Info')}
     </button>
   );
 }
