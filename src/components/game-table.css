@@ -5,6 +5,7 @@
   --table-surface: #f0f3eb;
   --table-panel: #fffefa;
   --table-line: #d6dfd4;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--table-surface);
 }
 
@@ -49,7 +50,10 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: .45rem;
-  padding: .4rem max(.625rem, calc((100% - 76rem) / 2));
+  padding-top: calc(.4rem + env(safe-area-inset-top, 0px));
+  padding-bottom: .4rem;
+  padding-left: max(.625rem, env(safe-area-inset-left, 0px), calc((100% - 76rem) / 2));
+  padding-right: max(.625rem, env(safe-area-inset-right, 0px), calc((100% - 76rem) / 2));
   background: var(--table-top, #1c382d);
   color: #fffdf8;
 }

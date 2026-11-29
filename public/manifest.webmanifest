@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Board Game — Sequence & Tebak Siapa",
-  "short_name": "Board Game",
-  "description": "Main Sequence dan Tebak Siapa (Guess Who?) multiplayer P2P atau lawan Bot AI.",
+  "name": "Meja Main",
+  "short_name": "Meja Main",
+  "description": "Kumpulan permainan papan multiplayer P2P dan lawan bot di satu tempat.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F4F6FA",
-  "theme_color": "#183B56",
+  "background_color": "#f8f7f2",
+  "theme_color": "#f8f7f2",
   "icons": [
     {
       "src": "/icons/icon-192.png",
