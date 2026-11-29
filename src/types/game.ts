@@ -52,6 +52,14 @@ export interface BoardCell {
 
 export type GamePhase = 'waiting' | 'playing' | 'finished';
 
+export type SequenceWinMode = 'target' | 'exhaust';
+
+export type SequenceFinishReason =
+  | 'target_reached'
+  | 'board_full'
+  | 'cards_exhausted'
+  | 'no_moves';
+
 export interface Player {
   id: string;
   name: string;
@@ -81,6 +89,8 @@ export interface HostGameState {
   phase: GamePhase;
   teamCount: 2 | 3;
   targetSequences: 1 | 2;
+  winMode: SequenceWinMode;
+  finishReason: SequenceFinishReason | null;
   players: Player[];
   board: BoardCell[][];
   deck: Card[];
@@ -100,6 +110,8 @@ export interface SanitizedGameState {
   phase: GamePhase;
   teamCount: 2 | 3;
   targetSequences: 1 | 2;
+  winMode: SequenceWinMode;
+  finishReason: SequenceFinishReason | null;
   players: PublicPlayer[];
   board: BoardCell[][];
   deckCount: number;

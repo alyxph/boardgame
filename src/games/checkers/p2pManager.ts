@@ -21,6 +21,7 @@ import {
   resignCheckersGame,
   respondCheckersDraw,
   restartCheckersRematch,
+  setCheckersForcedCapture,
   startCheckersGame,
   updateCheckersSettings,
 } from './checkersEngine';
@@ -588,6 +589,14 @@ export class CheckersPeerHost {
   public hostUpdateSettings(partial: Partial<CheckersSettings>): void {
     if (!this.state) return;
     this.state = updateCheckersSettings(this.state, partial);
+    this.broadcastState();
+  }
+
+  public hostSetForcedCapture(enabled: boolean): void {
+    if (!this.state) return;
+    const next = setCheckersForcedCapture(this.state, enabled);
+    if (next === this.state) return;
+    this.state = next;
     this.broadcastState();
   }
 

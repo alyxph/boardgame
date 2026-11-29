@@ -59,12 +59,13 @@ export function drawOneCard(
   deck: readonly Card[],
   discardPile: readonly Card[],
   rng: () => number = Math.random,
+  allowReshuffle = true,
 ): { card: Card | null; deck: Card[]; discardPile: Card[]; reshuffled: boolean } {
   let nextDeck = [...deck];
   let nextDiscard = [...discardPile];
   let reshuffled = false;
 
-  if (nextDeck.length === 0 && nextDiscard.length > 0) {
+  if (allowReshuffle && nextDeck.length === 0 && nextDiscard.length > 0) {
     nextDeck = shuffleCards(nextDiscard, rng);
     nextDiscard = [];
     reshuffled = true;

@@ -1,4 +1,10 @@
-import { TEAM_LABELS, type BoardCell, type Card, type TeamColor } from '../types/game';
+import {
+  TEAM_LABELS,
+  type BoardCell,
+  type Card,
+  type SequenceWinMode,
+  type TeamColor,
+} from '../types/game';
 import { formatCardLabel, hasAnyLegalMove, isDeadCard } from '../game/rules';
 import { isOneEyedJack, isTwoEyedJack } from '../game/deck';
 import { CardView } from './CardView';
@@ -13,6 +19,8 @@ interface PlayerHandProps {
   isFinished?: boolean;
   teamScores?: { team: TeamColor; count: number }[];
   targetSequences?: number;
+  winMode?: SequenceWinMode;
+  deckCount?: number;
   boardZoomed?: boolean;
   onToggleBoardZoom?: () => void;
   selectedCardId: string | null;
@@ -45,6 +53,8 @@ export function PlayerHand({
   isFinished = false,
   teamScores,
   targetSequences = 2,
+  winMode = 'target',
+  deckCount = 1,
   boardZoomed = false,
   onToggleBoardZoom,
   selectedCardId,
@@ -58,9 +68,13 @@ export function PlayerHand({
   const deadCards = hand.filter((c) => isDeadCard(board, c));
   const selectedIsDead = selectedCard ? isDeadCard(board, selectedCard) : false;
   const deadCardToExchange = selectedIsDead ? selectedCard : deadCards[0] ?? null;
+  const deckAllowsExchange = winMode !== 'exhaust' || deckCount > 0;
 
   const canExchangeDead =
-    isMyTurn && !hasExchangedDeadCardThisTurn && deadCardToExchange !== null;
+    isMyTurn &&
+    deckAllowsExchange &&
+    !hasExchangedDeadCardThisTurn &&
+    deadCardToExchange !== null;
 
   const hasLegal = hasAnyLegalMove(board, hand, myTeam);
   const canPass = isMyTurn && !hasLegal && !canExchangeDead;
@@ -72,9 +86,11 @@ export function PlayerHand({
     if (!isMyTurn) {
       helperText = 'Kartu terbuka — tunggu giliran Anda untuk memainkan.';
     } else if (selectedIsDead) {
-      helperText = hasExchangedDeadCardThisTurn
-        ? 'Dead Card (jatah tukar giliran ini sudah dipakai).'
-        : 'Kedua kotak terisi — klik Tukar Dead Card.';
+      helperText = !deckAllowsExchange
+        ? 'Dek sudah habis — Dead Card tidak bisa ditukar lagi.'
+        : hasExchangedDeadCardThisTurn
+          ? 'Dead Card (jatah tukar giliran ini sudah dipakai).'
+          : 'Kedua kotak terisi — klik Tukar Dead Card.';
     } else if (isTwoEyedJack(selectedCard)) {
       helperText = `Wild Jack: pilih 1 dari ${validTargetCount} kotak kosong.`;
     } else if (isOneEyedJack(selectedCard)) {
@@ -87,7 +103,7 @@ export function PlayerHand({
     }
   } else if (isMyTurn) {
     helperText =
-      deadCards.length > 0 && !hasExchangedDeadCardThisTurn
+      deckAllowsExchange && deadCards.length > 0 && !hasExchangedDeadCardThisTurn
         ? 'Ketuk kartu untuk memilih atau tukar Dead Card.'
         : '';
   }
@@ -160,7 +176,7 @@ export function PlayerHand({
               className="inline-flex items-center gap-1 bg-slate-100 px-1.5 py-0.5 rounded text-[11px] font-bold text-[#183B56] tabular-nums"
             >
               <span className={`w-2 h-2 rounded-full ${TEAM_ACCENT[team].dot}`} />
-              {count}/{targetSequences}
+              {winMode === 'exhaust' ? count : `${count}/${targetSequences}`}
             </span>
           ))}
         </div>

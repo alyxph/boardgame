@@ -14,6 +14,7 @@ import {
   removeBotPlayer,
   sanitizeStateForPlayer,
   setTeamCount,
+  setWinMode,
   startGame,
 } from './rules';
 import { chooseBotAction } from './botAi';
@@ -365,5 +366,115 @@ describe('Bot AI di Lobby & Pengambilan Keputusan', () => {
       row: 0,
       col: 4,
     });
+  });
+});
+
+describe('Mode Menang Sampai Habis', () => {
+  it('menyimpan winMode exhaust lewat setWinMode dan terus bermain melewati 2 dan 3 Sequence', () => {
+    let wait = createInitialHostState('SEQ-5555', { id: 'p1', name: 'Andi' });
+    wait = addOrReconnectPlayer(wait, 'p2', 'Budi').state;
+    const modeRes = setWinMode(wait, 'exhaust');
+    expect(modeRes.error).toBeUndefined();
+    expect(modeRes.state.winMode).toBe('exhaust');
+
+    let state = startGame(modeRes.state, () => 0.25).state;
+    expect(state.winMode).toBe('exhaust');
+
+    // Siapkan persilangan untuk p1 yang langsung membentuk 2 Sequence sekaligus di (5,5)
+    for (const [r, c] of [
+      [5, 3],
+      [5, 4],
+      [5, 6],
+      [5, 7],
+      [3, 5],
+      [4, 5],
+      [6, 5],
+      [7, 5],
+    ] as [number, number][]) {
+      state.board[r][c].chip = 'blue';
+    }
+    const jd0 = makeCard('JD', 0);
+    state.hands['p1'] = [jd0, ...state.hands['p1'].slice(1)];
+
+    const afterTwo = playCard(state, 'p1', jd0.id, 5, 5);
+    expect(afterTwo.error).toBeUndefined();
+    expect(afterTwo.state.sequences.length).toBe(2);
+    expect(afterTwo.state.phase).toBe('playing');
+    expect(afterTwo.state.winnerTeam).toBeNull();
+
+    // Lanjutkan ke giliran p1 untuk membentuk Sequence ke-3 di baris 0 dengan sudut FREE (0,0)
+    state = {
+      ...afterTwo.state,
+      currentTurnIndex: 0,
+    };
+    state.board[0][1].chip = 'blue';
+    state.board[0][2].chip = 'blue';
+    state.board[0][3].chip = 'blue';
+    const jc0 = makeCard('JC', 0);
+    state.hands['p1'] = [jc0, ...state.hands['p1'].slice(1)];
+
+    const afterThree = playCard(state, 'p1', jc0.id, 0, 4);
+    expect(afterThree.error).toBeUndefined();
+    expect(afterThree.state.sequences.length).toBe(3);
+    expect(afterThree.state.phase).toBe('playing');
+  });
+
+  it('tidak mengocok ulang dek saat habis di mode Sampai Habis dan menyelesaikan game saat kartu/papan habis', () => {
+    let wait = createInitialHostState('SEQ-5556', { id: 'p1', name: 'Andi' });
+    wait = addOrReconnectPlayer(wait, 'p2', 'Budi').state;
+    wait = setWinMode(wait, 'exhaust').state;
+    let state = startGame(wait, () => 0.1).state;
+
+    // Beri 1 Sequence untuk Biru dan skenario dek kosong + p1 memainkan kartu terakhirnya
+    state.board[0][1].chip = 'blue';
+    state.board[0][2].chip = 'blue';
+    state.board[0][3].chip = 'blue';
+    state.board[0][4].chip = 'blue';
+    state.sequences = [
+      {
+        id: 'seq-b1',
+        team: 'blue',
+        direction: 'H',
+        lineKey: 'H:0',
+        cells: [
+          { row: 0, col: 0 },
+          { row: 0, col: 1 },
+          { row: 0, col: 2 },
+          { row: 0, col: 3 },
+          { row: 0, col: 4 },
+        ],
+      },
+    ];
+
+    const jd0 = makeCard('JD', 0);
+    state.deck = [];
+    state.discardPile = [makeCard('4S', 0), makeCard('5S', 0)];
+    state.hands['p1'] = [jd0];
+    state.hands['p2'] = [];
+
+    const finished = playCard(state, 'p1', jd0.id, 4, 4);
+    expect(finished.error).toBeUndefined();
+    expect(finished.state.deck.length).toBe(0);
+    expect(finished.state.phase).toBe('finished');
+    expect(finished.state.finishReason).toBe('cards_exhausted');
+    expect(finished.state.winnerTeam).toBe('blue');
+
+    // Jika skor sama (0-0), hasil Seri (winnerTeam === null) saat papan penuh
+    let tieState = startGame(wait, () => 0.1).state;
+    for (let r = 0; r < 10; r++) {
+      for (let c = 0; c < 10; c++) {
+        if ((r === 0 || r === 9) && (c === 0 || c === 9)) continue;
+        tieState.board[r][c].chip = (r + Math.floor(c / 2)) % 2 === 0 ? 'blue' : 'green';
+      }
+    }
+    // Kosongkan tepat 1 kotak (1,1) dan isi dengan JD
+    tieState.board[1][1].chip = null;
+    const jdTie = makeCard('JD', 1);
+    tieState.hands['p1'] = [jdTie];
+    const tieRes = playCard(tieState, 'p1', jdTie.id, 1, 1);
+    expect(tieRes.error).toBeUndefined();
+    expect(tieRes.state.phase).toBe('finished');
+    expect(tieRes.state.finishReason).toBe('board_full');
+    expect(tieRes.state.winnerTeam).toBeNull();
   });
 });

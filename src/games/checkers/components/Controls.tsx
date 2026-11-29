@@ -4,8 +4,10 @@ import type { BoardTheme, CheckersState, PieceColor } from '../types';
 interface ControlsProps {
   state: CheckersState;
   myColor: PieceColor | null;
+  isHost: boolean;
   theme: BoardTheme;
   onThemeChange: (theme: BoardTheme) => void;
+  onToggleForcedCapture?: (enabled: boolean) => void;
   onOfferDraw: () => void;
   onRespondDraw: (accept: boolean) => void;
   onResign: () => void;
@@ -20,8 +22,10 @@ const THEME_LABELS: Record<BoardTheme, string> = {
 export function Controls({
   state,
   myColor,
+  isHost,
   theme,
   onThemeChange,
+  onToggleForcedCapture,
   onOfferDraw,
   onRespondDraw,
   onResign,
@@ -59,6 +63,47 @@ export function Controls({
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#dfdfd5]">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[#53635a]">
+          Wajib Makan
+        </span>
+        {isHost && onToggleForcedCapture ? (
+          <div className="grid grid-cols-2 gap-1 w-[112px]">
+            {([false, true] as const).map((val) => {
+              const active = state.settings.forcedCapture === val;
+              return (
+                <button
+                  key={String(val)}
+                  type="button"
+                  disabled={!isPlaying || Boolean(state.multiJump)}
+                  aria-pressed={active}
+                  onClick={() => onToggleForcedCapture(val)}
+                  className={[
+                    'py-1 px-2 rounded-lg text-xs font-bold border transition-colors disabled:opacity-50',
+                    active
+                      ? 'bg-[#e6f1e8] border-[#3d6b57] text-[#193e30]'
+                      : 'bg-[#faf9f4] border-[#dfdfd5] text-[#182621] hover:bg-[#eff3ec]',
+                  ].join(' ')}
+                >
+                  {val ? 'On' : 'Off'}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span
+            className={[
+              'px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+              state.settings.forcedCapture
+                ? 'bg-[#e6f1e8] border-[#3d6b57] text-[#193e30]'
+                : 'bg-[#faf9f4] border-[#dfdfd5] text-[#53635a]',
+            ].join(' ')}
+          >
+            {state.settings.forcedCapture ? 'On' : 'Off'}
+          </span>
+        )}
       </div>
 
       {isPlaying && pendingFromOpponent && state.drawOffer && (

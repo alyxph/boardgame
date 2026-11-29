@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { PlayWaitingRoom } from './PlaySetup';
 import './sequence-room.css';
-import type { ConnectionStatus, SanitizedGameState, TeamColor } from '../types/game';
+import type {
+  ConnectionStatus,
+  SanitizedGameState,
+  SequenceWinMode,
+  TeamColor,
+} from '../types/game';
 import { TEAM_LABELS } from '../types/game';
 import {
   getAllowedTeamCounts,
@@ -18,6 +23,7 @@ interface WaitingRoomProps {
   errorMessage: string | null;
   onSelectTeam: (team: TeamColor) => void;
   onSetTeamCount: (teamCount: 2 | 3) => void;
+  onSetWinMode: (mode: SequenceWinMode) => void;
   onAutoBalance: () => void;
   onAddBot: () => void;
   onRemoveBot: (botId: string) => void;
@@ -33,6 +39,7 @@ export function WaitingRoom({
   errorMessage,
   onSelectTeam,
   onSetTeamCount,
+  onSetWinMode,
   onAutoBalance,
   onAddBot,
   onRemoveBot,
@@ -103,33 +110,77 @@ export function WaitingRoom({
       <div className="room-stack">
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[#53635a]">
           <span>
-            {state.teamCount} tim · Target {state.targetSequences} Sequence
+            {state.teamCount} tim ·{' '}
+            {state.winMode === 'exhaust'
+              ? 'Mode Sampai Habis'
+              : `Target ${state.targetSequences} Sequence`}
           </span>
           <span className="font-bold">{state.players.length} / 12 pemain</span>
         </div>
 
-        {isHost && (
-          <div className="sequence-room-tools !my-0">
-            <div role="group" className="sequence-team-switch" aria-label="Jumlah tim">
-              {([2, 3] as const).map((teamCount) => (
+        {isHost ? (
+          <>
+            <div>
+              <span className="room-label">Mode Menang</span>
+              <div className="grid grid-cols-2 gap-2">
                 <button
-                  key={teamCount}
                   type="button"
-                  aria-pressed={state.teamCount === teamCount}
-                  onClick={() => onSetTeamCount(teamCount)}
+                  aria-pressed={state.winMode !== 'exhaust'}
+                  onClick={() => onSetWinMode('target')}
+                  className="room-choice text-left"
                 >
-                  {teamCount} tim
+                  <span className="block text-xs font-extrabold">
+                    Target {state.targetSequences}x
+                  </span>
+                  <span className="block text-[11px] font-medium opacity-80 mt-0.5 leading-snug">
+                    Menang di {state.targetSequences} Sequence
+                  </span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  aria-pressed={state.winMode === 'exhaust'}
+                  onClick={() => onSetWinMode('exhaust')}
+                  className="room-choice text-left"
+                >
+                  <span className="block text-xs font-extrabold">Sampai Habis</span>
+                  <span className="block text-[11px] font-medium opacity-80 mt-0.5 leading-snug">
+                    Skor terbanyak sampai papan/kartu habis
+                  </span>
+                </button>
+              </div>
             </div>
-            <button type="button" onClick={onAutoBalance}>Seimbangkan tim</button>
-            <button
-              type="button"
-              onClick={onAddBot}
-              disabled={botCount >= MAX_BOTS || state.players.length >= 12}
-            >
-              Tambah bot ({botCount}/{MAX_BOTS})
-            </button>
+
+            <div className="sequence-room-tools !my-0">
+              <div role="group" className="sequence-team-switch" aria-label="Jumlah tim">
+                {([2, 3] as const).map((teamCount) => (
+                  <button
+                    key={teamCount}
+                    type="button"
+                    aria-pressed={state.teamCount === teamCount}
+                    onClick={() => onSetTeamCount(teamCount)}
+                  >
+                    {teamCount} tim
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={onAutoBalance}>Seimbangkan tim</button>
+              <button
+                type="button"
+                onClick={onAddBot}
+                disabled={botCount >= MAX_BOTS || state.players.length >= 12}
+              >
+                Tambah bot ({botCount}/{MAX_BOTS})
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl border border-[#dfdfd5] bg-[#faf9f4] px-3 py-2 text-xs text-[#53635a]">
+            Mode Menang:{' '}
+            <strong className="text-[#182621]">
+              {state.winMode === 'exhaust'
+                ? 'Sampai Habis (skor terbanyak)'
+                : `Target ${state.targetSequences} Sequence`}
+            </strong>
           </div>
         )}
 

@@ -5,6 +5,7 @@ import type {
   HostGameState,
   HostMessage,
   SanitizedGameState,
+  SequenceWinMode,
   TeamColor,
 } from '../types/game';
 import {
@@ -21,6 +22,7 @@ import {
   sanitizeStateForPlayer,
   selectPlayerTeam,
   setTeamCount,
+  setWinMode,
   startGame,
 } from '../game/rules';
 import { chooseBotAction } from '../game/botAi';
@@ -149,6 +151,8 @@ export class SequencePeerHost {
     );
     this.state = {
       ...savedState,
+      winMode: savedState.winMode ?? 'target',
+      finishReason: savedState.finishReason ?? null,
       players: normalizedPlayers,
     };
 
@@ -630,6 +634,17 @@ export class SequencePeerHost {
   public hostSetTeamCount(teamCount: 2 | 3): void {
     if (!this.state) return;
     const res = setTeamCount(this.state, teamCount);
+    if (res.error) {
+      this.callbacks.onError(res.error);
+      return;
+    }
+    this.state = res.state;
+    this.broadcastState();
+  }
+
+  public hostSetWinMode(winMode: SequenceWinMode): void {
+    if (!this.state) return;
+    const res = setWinMode(this.state, winMode);
     if (res.error) {
       this.callbacks.onError(res.error);
       return;

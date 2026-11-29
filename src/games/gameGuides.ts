@@ -15,7 +15,7 @@ interface GameGuide {
 export const gameGuides: Record<SelectedGame, GameGuide> = {
   sequence: {
     name: 'Sequence',
-    objective: 'Susun lima chip tim Anda dalam satu garis mendatar, tegak, atau diagonal. Untuk menang, bentuk dua Sequence di mode dua tim atau satu Sequence di mode tiga tim.',
+    objective: 'Susun lima chip tim Anda dalam satu garis mendatar, tegak, atau diagonal. Anda bisa memilih mode Target (2 Sequence di 2 tim / 1 Sequence di 3 tim) atau mode Sampai Habis (kumpulkan Sequence terbanyak hingga papan penuh atau seluruh kartu habis).',
     sections: [
       {
         title: 'Cara mengambil giliran',
@@ -154,7 +154,7 @@ export const gameGuides: Record<SelectedGame, GameGuide> = {
       {
         title: 'Checkers Klasik (8×8)',
         items: [
-          { label: 'Gerak & makan.', text: 'Bidak biasa maju 1 petak diagonal dan melompati bidak lawan ke depan. Jika Wajib Makan aktif dan ada bidak yang bisa menangkap, Anda harus menangkapnya.' },
+          { label: 'Gerak & makan.', text: 'Bidak biasa maju 1 petak diagonal dan melompati bidak lawan ke depan. Fitur Wajib Makan secara bawaan Off dan dapat dinyalakan oleh Host kapan saja di pengaturan.' },
           { label: 'Lompat berantai & Raja.', text: 'Lompatan berantai berlanjut dengan bidak yang sama hingga tidak ada tangkapan lagi. Mendarat di baris ujung lawan langsung promosi menjadi Raja (di Klasik, giliran berakhir setelah promosi).' },
         ],
       },
@@ -162,7 +162,7 @@ export const gameGuides: Record<SelectedGame, GameGuide> = {
         title: 'Draughts Internasional / Raja Terbang',
         items: [
           { label: 'Tangkap segala arah & Raja Terbang.', text: 'Bidak biasa boleh menangkap ke depan maupun ke belakang. Raja Terbang dapat meluncur bebas dan melompati bidak lawan dari jarak jauh di garis diagonal.' },
-          { label: 'Wajib Tangkap Terbanyak.', text: 'Jika ada beberapa jalur tangkap, Anda wajib memilih jalur yang memakan bidak lawan paling banyak. Bidak yang dilompati baru diangkat setelah rantai selesai.' },
+          { label: 'Wajib Tangkap Terbanyak.', text: 'Saat Wajib Makan aktif dan ada beberapa jalur tangkap, Anda wajib memilih jalur yang memakan bidak lawan paling banyak. Bidak yang dilompati baru diangkat setelah rantai selesai.' },
         ],
       },
       {

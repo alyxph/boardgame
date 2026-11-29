@@ -6,6 +6,9 @@ import type {
   Player,
   PublicPlayer,
   SanitizedGameState,
+  SequenceFinishReason,
+  SequenceLine,
+  SequenceWinMode,
   TeamColor,
 } from '../types/game';
 import { SUIT_SYMBOLS, TEAM_LABELS } from '../types/game';
@@ -52,6 +55,94 @@ export function getTargetSequencesForTeams(teamCount: 2 | 3): 1 | 2 {
   return teamCount === 2 ? 2 : 1;
 }
 
+export function isBoardFull(board: BoardCell[][]): boolean {
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (!isCornerCell(r, c) && board[r][c].chip === null) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function resolveExhaustWinner(
+  sequences: readonly SequenceLine[],
+  teamCount: 2 | 3,
+): { winnerTeam: TeamColor | null; scores: Record<TeamColor, number> } {
+  const teams = getTeamsForCount(teamCount);
+  const scores: Record<TeamColor, number> = { blue: 0, green: 0, red: 0 };
+  for (const s of sequences) {
+    scores[s.team] = (scores[s.team] ?? 0) + 1;
+  }
+
+  let bestScore = -1;
+  let winners: TeamColor[] = [];
+  for (const t of teams) {
+    const score = scores[t];
+    if (score > bestScore) {
+      bestScore = score;
+      winners = [t];
+    } else if (score === bestScore) {
+      winners.push(t);
+    }
+  }
+
+  return {
+    winnerTeam: winners.length === 1 ? winners[0] : null,
+    scores,
+  };
+}
+
+function playerCanActInExhaust(
+  board: BoardCell[][],
+  hand: readonly Card[],
+  team: TeamColor,
+  deckCount: number,
+): boolean {
+  if (hand.length === 0) return false;
+  if (hasAnyLegalMove(board, hand, team)) return true;
+  return deckCount > 0 && hand.some((c) => isDeadCard(board, c));
+}
+
+function findNextPlayableIndex(
+  players: readonly Player[],
+  startAfterIndex: number,
+  board: BoardCell[][],
+  hands: Record<string, Card[]>,
+  deckCount: number,
+): number | null {
+  for (let offset = 1; offset <= players.length; offset++) {
+    const idx = (startAfterIndex + offset) % players.length;
+    const p = players[idx];
+    if (playerCanActInExhaust(board, hands[p.id] ?? [], p.team, deckCount)) {
+      return idx;
+    }
+  }
+  return null;
+}
+
+function buildExhaustFinishLog(
+  reason: SequenceFinishReason,
+  winnerTeam: TeamColor | null,
+  scores: Record<TeamColor, number>,
+  teamCount: 2 | 3,
+): string {
+  const reasonLabel =
+    reason === 'board_full'
+      ? 'Papan penuh!'
+      : reason === 'cards_exhausted'
+        ? 'Seluruh kartu habis!'
+        : 'Tidak ada langkah valid tersisa!';
+  const scoreSummary = getTeamsForCount(teamCount)
+    .map((t) => `${TEAM_LABELS[t]} ${scores[t]}`)
+    .join(', ');
+  const outcome = winnerTeam
+    ? `${TEAM_LABELS[winnerTeam]} menang (${scoreSummary}).`
+    : `Hasil Seri (${scoreSummary}).`;
+  return `${reasonLabel} ${outcome}`;
+}
+
 export function formatCardLabel(card: Pick<Card, 'rank' | 'suit'>): string {
   return `${card.rank}${SUIT_SYMBOLS[card.suit]}`;
 }
@@ -65,6 +156,8 @@ export function createInitialHostState(
     phase: 'waiting',
     teamCount: 2,
     targetSequences: 2,
+    winMode: 'target',
+    finishReason: null,
     players: [
       {
         id: hostPlayer.id,
@@ -318,15 +411,43 @@ export function setTeamCount(
     return { state, error: 'Jumlah tim hanya dapat diubah sebelum permainan dimulai.' };
   }
   const players = rebalancePlayers(state.players, teamCount);
+  const winMode = state.winMode ?? 'target';
+  const targetSeq = getTargetSequencesForTeams(teamCount);
   return {
     state: {
       ...state,
       teamCount,
-      targetSequences: getTargetSequencesForTeams(teamCount),
+      targetSequences: targetSeq,
       players,
       actionLog: appendLog(
         state.actionLog,
-        `Mode diubah ke ${teamCount} tim (target ${getTargetSequencesForTeams(teamCount)} Sequence).`,
+        winMode === 'exhaust'
+          ? `Mode diubah ke ${teamCount} tim (Sampai Habis).`
+          : `Mode diubah ke ${teamCount} tim (target ${targetSeq} Sequence).`,
+      ),
+    },
+  };
+}
+
+export function setWinMode(
+  state: HostGameState,
+  winMode: SequenceWinMode,
+): { state: HostGameState; error?: string } {
+  if (state.phase !== 'waiting') {
+    return { state, error: 'Mode menang hanya dapat diubah sebelum permainan dimulai.' };
+  }
+  if ((state.winMode ?? 'target') === winMode) {
+    return { state };
+  }
+  return {
+    state: {
+      ...state,
+      winMode,
+      actionLog: appendLog(
+        state.actionLog,
+        winMode === 'exhaust'
+          ? 'Mode menang diubah ke Sampai Habis (kumpulkan Sequence terbanyak).'
+          : `Mode menang diubah ke Target ${state.targetSequences} Sequence.`,
       ),
     },
   };
@@ -445,12 +566,15 @@ export function startGame(
   }
 
   const targetSequences = getTargetSequencesForTeams(state.teamCount);
+  const winMode = state.winMode ?? 'target';
 
   return {
     state: {
       ...state,
       phase: 'playing',
       targetSequences,
+      winMode,
+      finishReason: null,
       players: orderedPlayers,
       board: createInitialBoard(),
       deck,
@@ -464,7 +588,9 @@ export function startGame(
       lastMove: null,
       actionLog: appendLog(
         state.actionLog,
-        `Permainan dimulai! ${orderedPlayers.length} pemain (${state.teamCount} tim), target ${targetSequences} Sequence. Giliran ${orderedPlayers[0].name}.`,
+        winMode === 'exhaust'
+          ? `Permainan dimulai! ${orderedPlayers.length} pemain (${state.teamCount} tim), mode Sampai Habis (skor Sequence terbanyak). Giliran ${orderedPlayers[0].name}.`
+          : `Permainan dimulai! ${orderedPlayers.length} pemain (${state.teamCount} tim), target ${targetSequences} Sequence. Giliran ${orderedPlayers[0].name}.`,
       ),
     },
   };
@@ -475,6 +601,8 @@ export function resetToWaitingRoom(state: HostGameState): HostGameState {
   return {
     ...state,
     phase: 'waiting',
+    winMode: state.winMode ?? 'target',
+    finishReason: null,
     players: connectedPlayers,
     board: createInitialBoard(),
     deck: [],
@@ -600,8 +728,21 @@ export function exchangeDeadCard(
     return { state, error: 'Kartu ini bukan Dead Card karena masih ada kotak kosong di papan.' };
   }
 
+  const winMode = state.winMode ?? 'target';
+  if (winMode === 'exhaust' && state.deck.length === 0) {
+    return {
+      state,
+      error: 'Dek sudah habis, tidak ada kartu pengganti untuk Dead Card.',
+    };
+  }
+
   const discardAfterPlay = [...state.discardPile, card];
-  const drawn = drawOneCard(state.deck, discardAfterPlay, rng);
+  const drawn = drawOneCard(
+    state.deck,
+    discardAfterPlay,
+    rng,
+    winMode !== 'exhaust',
+  );
   const nextHand = [...hand.slice(0, cardIndex), ...hand.slice(cardIndex + 1)];
   if (drawn.card) {
     nextHand.push(drawn.card);
@@ -705,6 +846,9 @@ export function playCard(
     }
   }
 
+  const winMode = state.winMode ?? 'target';
+  const maxSequences = winMode === 'exhaust' ? Infinity : state.targetSequences;
+
   // Terapkan aksi ke papan
   let nextBoard: BoardCell[][] = state.board.map((r) => r.map((c) => ({ ...c })));
   let nextSequences = [...state.sequences];
@@ -729,60 +873,107 @@ export function playCard(
       currentPlayer.team,
       row,
       col,
-      state.targetSequences,
+      maxSequences,
     );
     nextSequences = detected.sequences;
     nextBoard = applySequenceLocksToBoard(nextBoard, nextSequences);
 
     if (detected.newlyFormedCount > 0) {
       const teamTotal = nextSequences.filter((s) => s.team === currentPlayer.team).length;
-      logMessage += ` ${TEAM_LABELS[currentPlayer.team]} membentuk Sequence (${teamTotal}/${state.targetSequences})!`;
+      logMessage +=
+        winMode === 'exhaust'
+          ? ` ${TEAM_LABELS[currentPlayer.team]} membentuk Sequence (${teamTotal} Sequence)!`
+          : ` ${TEAM_LABELS[currentPlayer.team]} membentuk Sequence (${teamTotal}/${state.targetSequences})!`;
     }
   }
 
   // Buang kartu & tarik kartu pengganti
   const discardAfterPlay = [...state.discardPile, card];
-  const drawn = drawOneCard(state.deck, discardAfterPlay, rng);
+  const drawn = drawOneCard(
+    state.deck,
+    discardAfterPlay,
+    rng,
+    winMode !== 'exhaust',
+  );
   const nextHand = [...hand.slice(0, cardIndex), ...hand.slice(cardIndex + 1)];
   if (drawn.card) {
     nextHand.push(drawn.card);
   }
+  const nextHands: Record<string, Card[]> = {
+    ...state.hands,
+    [playerId]: nextHand,
+  };
 
   let nextLog = appendLog(state.actionLog, logMessage);
   if (drawn.reshuffled) {
     nextLog = appendLog(nextLog, 'Dek habis — kartu buangan dikocok ulang menjadi dek baru.');
+  } else if (winMode === 'exhaust' && state.deck.length > 0 && drawn.deck.length === 0) {
+    nextLog = appendLog(nextLog, 'Dek habis — lanjutkan hingga kartu di tangan habis.');
   }
 
-  // Cek kemenangan
-  const teamSequenceCount = nextSequences.filter((s) => s.team === currentPlayer.team).length;
-  const isWinner = teamSequenceCount >= state.targetSequences;
+  // Cek kondisi selesai & giliran berikutnya
+  let isFinished = false;
+  let winnerTeam: TeamColor | null = null;
+  let finishReason: SequenceFinishReason | null = null;
+  let nextTurnIndex = (state.currentTurnIndex + 1) % state.players.length;
 
-  const nextTurnIndex = isWinner
-    ? state.currentTurnIndex
-    : (state.currentTurnIndex + 1) % state.players.length;
+  if (winMode === 'target') {
+    const teamSequenceCount = nextSequences.filter((s) => s.team === currentPlayer.team).length;
+    if (teamSequenceCount >= state.targetSequences) {
+      isFinished = true;
+      winnerTeam = currentPlayer.team;
+      finishReason = 'target_reached';
+      nextTurnIndex = state.currentTurnIndex;
+      nextLog = appendLog(
+        nextLog,
+        `${TEAM_LABELS[currentPlayer.team]} memenangkan permainan!`,
+      );
+    }
+  } else {
+    if (isBoardFull(nextBoard)) {
+      finishReason = 'board_full';
+    } else if (state.players.every((p) => (nextHands[p.id] ?? []).length === 0)) {
+      finishReason = 'cards_exhausted';
+    } else {
+      const nextPlayable = findNextPlayableIndex(
+        state.players,
+        state.currentTurnIndex,
+        nextBoard,
+        nextHands,
+        drawn.deck.length,
+      );
+      if (nextPlayable === null) {
+        finishReason = drawn.deck.length === 0 ? 'cards_exhausted' : 'no_moves';
+      } else {
+        nextTurnIndex = nextPlayable;
+      }
+    }
 
-  if (isWinner) {
-    nextLog = appendLog(
-      nextLog,
-      `${TEAM_LABELS[currentPlayer.team]} memenangkan permainan!`,
-    );
+    if (finishReason !== null) {
+      isFinished = true;
+      nextTurnIndex = state.currentTurnIndex;
+      const resolved = resolveExhaustWinner(nextSequences, state.teamCount);
+      winnerTeam = resolved.winnerTeam;
+      nextLog = appendLog(
+        nextLog,
+        buildExhaustFinishLog(finishReason, winnerTeam, resolved.scores, state.teamCount),
+      );
+    }
   }
 
   return {
     state: {
       ...state,
-      phase: isWinner ? 'finished' : 'playing',
+      phase: isFinished ? 'finished' : 'playing',
+      finishReason,
       board: nextBoard,
       deck: drawn.deck,
       discardPile: drawn.discardPile,
-      hands: {
-        ...state.hands,
-        [playerId]: nextHand,
-      },
+      hands: nextHands,
       sequences: nextSequences,
       currentTurnIndex: nextTurnIndex,
       hasExchangedDeadCardThisTurn: false,
-      winnerTeam: isWinner ? currentPlayer.team : null,
+      winnerTeam,
       lastPlayedCard: card,
       lastMove: {
         playerId: currentPlayer.id,
@@ -821,15 +1012,51 @@ export function passTurn(
     return { state, error: 'Anda masih memiliki langkah valid yang dapat dimainkan.' };
   }
 
+  const winMode = state.winMode ?? 'target';
+  const canExchangeDeadHere = winMode !== 'exhaust' || state.deck.length > 0;
   const hasDead = hand.some((c) => isDeadCard(state.board, c));
-  if (hasDead && !state.hasExchangedDeadCardThisTurn) {
+  if (canExchangeDeadHere && hasDead && !state.hasExchangedDeadCardThisTurn) {
     return { state, error: 'Tukar Dead Card Anda terlebih dahulu sebelum melewati giliran.' };
   }
 
-  const nextTurnIndex = (state.currentTurnIndex + 1) % state.players.length;
+  let nextLog = appendLog(
+    state.actionLog,
+    `${currentPlayer.name} melewati giliran (tidak ada langkah valid).`,
+  );
+  let nextTurnIndex = (state.currentTurnIndex + 1) % state.players.length;
+  let isFinished = false;
+  let winnerTeam = state.winnerTeam;
+  let finishReason = state.finishReason;
+
+  if (winMode === 'exhaust') {
+    const nextPlayable = findNextPlayableIndex(
+      state.players,
+      state.currentTurnIndex,
+      state.board,
+      state.hands,
+      state.deck.length,
+    );
+    if (nextPlayable === null) {
+      isFinished = true;
+      finishReason = state.deck.length === 0 ? 'cards_exhausted' : 'no_moves';
+      nextTurnIndex = state.currentTurnIndex;
+      const resolved = resolveExhaustWinner(state.sequences, state.teamCount);
+      winnerTeam = resolved.winnerTeam;
+      nextLog = appendLog(
+        nextLog,
+        buildExhaustFinishLog(finishReason, winnerTeam, resolved.scores, state.teamCount),
+      );
+    } else {
+      nextTurnIndex = nextPlayable;
+    }
+  }
+
   return {
     state: {
       ...state,
+      phase: isFinished ? 'finished' : 'playing',
+      finishReason,
+      winnerTeam,
       currentTurnIndex: nextTurnIndex,
       hasExchangedDeadCardThisTurn: false,
       lastMove: {
@@ -839,10 +1066,7 @@ export function passTurn(
         action: 'pass',
         timestamp: Date.now(),
       },
-      actionLog: appendLog(
-        state.actionLog,
-        `${currentPlayer.name} melewati giliran (tidak ada langkah valid).`,
-      ),
+      actionLog: nextLog,
     },
   };
 }
@@ -870,6 +1094,8 @@ export function sanitizeStateForPlayer(
     phase: state.phase,
     teamCount: state.teamCount,
     targetSequences: state.targetSequences,
+    winMode: state.winMode ?? 'target',
+    finishReason: state.finishReason ?? null,
     players: publicPlayers,
     board: state.board,
     deckCount: state.deck.length,

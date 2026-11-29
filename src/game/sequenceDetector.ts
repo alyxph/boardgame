@@ -117,13 +117,13 @@ export function detectSequencesAfterPlacement(
   team: TeamColor,
   placedRow: number,
   placedCol: number,
-  targetSequences: 1 | 2,
+  maxSequences: number,
 ): { sequences: SequenceLine[]; newlyFormedCount: number } {
   const otherTeamSeqs = existingSequences.filter((s) => s.team !== team);
   let teamSeqs = existingSequences.filter((s) => s.team === team);
   const initialCount = teamSeqs.length;
 
-  if (teamSeqs.length >= targetSequences) {
+  if (teamSeqs.length >= maxSequences) {
     return { sequences: [...existingSequences], newlyFormedCount: 0 };
   }
 
@@ -131,6 +131,7 @@ export function detectSequencesAfterPlacement(
   // Jika sudah ada 1 Sequence pada garis 10 kotak yang sama (misal posisi 2..6),
   // melengkapi seluruh 10 kotak (0..9) memperbarui garis itu menjadi [0..4] dan [5..9] (2 Sequence).
   for (const spec of DIRECTIONS) {
+    if (teamSeqs.length >= maxSequences) break;
     const lineCoords = getFullLineCoords(spec, placedRow, placedCol);
     if (lineCoords.length !== BOARD_SIZE) continue;
 
@@ -165,14 +166,19 @@ export function detectSequencesAfterPlacement(
           ...otherLineExisting,
           makeSequenceLine(team, firstHalf, otherLineExisting.length),
           makeSequenceLine(team, secondHalf, otherLineExisting.length + 1),
-        ].slice(0, targetSequences);
-        const allSeqs = [...otherTeamSeqs, ...updatedTeamSeqs];
-        return {
-          sequences: allSeqs,
-          newlyFormedCount: Math.max(0, updatedTeamSeqs.length - initialCount),
-        };
+        ];
+        teamSeqs = Number.isFinite(maxSequences)
+          ? updatedTeamSeqs.slice(0, maxSequences)
+          : updatedTeamSeqs;
       }
     }
+  }
+
+  if (teamSeqs.length >= maxSequences) {
+    return {
+      sequences: [...otherTeamSeqs, ...teamSeqs],
+      newlyFormedCount: Math.max(0, teamSeqs.length - initialCount),
+    };
   }
 
   // 2. Kumpulkan seluruh kandidat 5 kotak berturut-turut di 4 garis yang melewati (placedRow, placedCol)
@@ -200,7 +206,10 @@ export function detectSequencesAfterPlacement(
   );
 
   if (validCandidates.length === 0) {
-    return { sequences: [...existingSequences], newlyFormedCount: 0 };
+    return {
+      sequences: [...otherTeamSeqs, ...teamSeqs],
+      newlyFormedCount: Math.max(0, teamSeqs.length - initialCount),
+    };
   }
 
   // Utamakan kandidat yang memuat kotak yang baru diletakkan (lebih natural secara visual saat mengunci)
@@ -211,32 +220,56 @@ export function detectSequencesAfterPlacement(
     return aHas - bHas;
   });
 
-  const needed = targetSequences - teamSeqs.length;
+  const needed = Number.isFinite(maxSequences)
+    ? maxSequences - teamSeqs.length
+    : validCandidates.length;
 
-  // Jika butuh 2 Sequence baru, cari pasangan kandidat yang saling kompatibel
-  if (needed >= 2) {
-    for (let i = 0; i < validCandidates.length; i++) {
-      for (let j = i + 1; j < validCandidates.length; j++) {
-        if (areSequencesCompatible(validCandidates[i], validCandidates[j])) {
-          teamSeqs = [
-            ...teamSeqs,
-            makeSequenceLine(team, validCandidates[i], teamSeqs.length),
-            makeSequenceLine(team, validCandidates[j], teamSeqs.length + 1),
-          ];
-          return {
-            sequences: [...otherTeamSeqs, ...teamSeqs],
-            newlyFormedCount: teamSeqs.length - initialCount,
-          };
-        }
+  // Kelompokkan per lineKey (maks 4 arah) lalu pilih himpunan kandidat maksimal yang saling kompatibel
+  const groupMap = new Map<string, CandidateSequence[]>();
+  for (const cand of validCandidates) {
+    const list = groupMap.get(cand.lineKey);
+    if (list) list.push(cand);
+    else groupMap.set(cand.lineKey, [cand]);
+  }
+  const groups = [...groupMap.values()];
+
+  let bestChosen: CandidateSequence[] = [];
+  let bestPlacedHits = -1;
+
+  const search = (groupIdx: number, chosen: CandidateSequence[], placedHits: number) => {
+    if (
+      chosen.length > bestChosen.length ||
+      (chosen.length === bestChosen.length && placedHits > bestPlacedHits)
+    ) {
+      bestChosen = [...chosen];
+      bestPlacedHits = placedHits;
+    }
+    if (chosen.length >= needed || groupIdx >= groups.length) return;
+    if (chosen.length + (groups.length - groupIdx) < bestChosen.length) return;
+
+    for (const cand of groups[groupIdx]) {
+      if (chosen.every((prev) => areSequencesCompatible(prev, cand))) {
+        chosen.push(cand);
+        const hasPlaced = cand.cells.some((c) => coordKey(c) === placedKey) ? 1 : 0;
+        search(groupIdx + 1, chosen, placedHits + hasPlaced);
+        chosen.pop();
+        if (bestChosen.length >= needed && bestPlacedHits >= needed) return;
       }
     }
-  }
 
-  // Tambahkan 1 kandidat valid pertama
-  teamSeqs = [...teamSeqs, makeSequenceLine(team, validCandidates[0], teamSeqs.length)];
+    search(groupIdx + 1, chosen, placedHits);
+  };
+
+  search(0, [], 0);
+
+  const appended = bestChosen.map((cand, idx) =>
+    makeSequenceLine(team, cand, teamSeqs.length + idx),
+  );
+  teamSeqs = [...teamSeqs, ...appended];
+
   return {
     sequences: [...otherTeamSeqs, ...teamSeqs],
-    newlyFormedCount: teamSeqs.length - initialCount,
+    newlyFormedCount: Math.max(0, teamSeqs.length - initialCount),
   };
 }
 

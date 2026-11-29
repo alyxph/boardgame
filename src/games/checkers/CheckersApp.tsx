@@ -532,7 +532,7 @@ export function CheckersApp({
                 <div>
                   <span className="room-label">Wajib Makan</span>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {([true, false] as const).map((val) => (
+                    {([false, true] as const).map((val) => (
                       <button
                         key={String(val)}
                         type="button"
@@ -717,8 +717,12 @@ export function CheckersApp({
     <Controls
       state={gameState}
       myColor={myColor}
+      isHost={role === 'host'}
       theme={boardTheme}
       onThemeChange={setBoardTheme}
+      onToggleForcedCapture={(enabled) =>
+        hostRef.current?.hostSetForcedCapture(enabled)
+      }
       onOfferDraw={() =>
         role === 'host'
           ? hostRef.current?.hostOfferDraw()

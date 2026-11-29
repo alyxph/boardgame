@@ -139,13 +139,17 @@ export function chooseBotAction(
   }
 
   // 1. Tukar Dead Card jika tersedia dan belum menukar di giliran ini
-  if (!state.hasExchangedDeadCardThisTurn) {
+  if (
+    !state.hasExchangedDeadCardThisTurn &&
+    (state.winMode !== 'exhaust' || state.deck.length > 0)
+  ) {
     const deadCard = hand.find((c) => isDeadCard(state.board, c));
     if (deadCard) {
       return { type: 'EXCHANGE_DEAD_CARD', cardId: deadCard.id };
     }
   }
 
+  const maxSequences = state.winMode === 'exhaust' ? Infinity : state.targetSequences;
   const allTeams = getTeamsForCount(state.teamCount);
   const opponentTeams = allTeams.filter((t) => t !== bot.team);
 
@@ -176,7 +180,7 @@ export function chooseBotAction(
           bot.team,
           target.row,
           target.col,
-          state.targetSequences,
+          maxSequences,
         );
 
         if (detected.newlyFormedCount > 0) {
@@ -193,7 +197,7 @@ export function chooseBotAction(
             opp,
             target.row,
             target.col,
-            state.targetSequences,
+            maxSequences,
           );
           if (oppDetected.newlyFormedCount > 0) {
             score += 650;

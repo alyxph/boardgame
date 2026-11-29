@@ -59,7 +59,7 @@ export function GameSidebar({ state }: GameSidebarProps) {
             Skor Sequence
           </h2>
           <span className="text-[11px] font-semibold text-slate-600">
-            Target: {state.targetSequences}
+            {state.winMode === 'exhaust' ? 'Sampai Habis' : `Target: ${state.targetSequences}`}
           </span>
         </div>
 
@@ -75,7 +75,7 @@ export function GameSidebar({ state }: GameSidebarProps) {
                   {TEAM_LABELS[team]}
                 </span>
                 <span className="text-sm font-bold text-[#183B56] tabular-nums">
-                  {count} / {state.targetSequences}
+                  {state.winMode === 'exhaust' ? `${count} Seq` : `${count} / ${state.targetSequences}`}
                 </span>
               </div>
             );

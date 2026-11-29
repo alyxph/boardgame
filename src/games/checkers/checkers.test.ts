@@ -10,6 +10,7 @@ import {
   resignCheckersGame,
   respondCheckersDraw,
   restartCheckersRematch,
+  setCheckersForcedCapture,
   startCheckersGame,
   updateCheckersSettings,
 } from './checkersEngine';
@@ -64,29 +65,50 @@ describe('Checkers & Draughts — Aturan & Engine', () => {
     expect(isDarkSquare(9, 9)).toBe(false);
   });
 
-  it('Checkers Klasik: bidak biasa hanya menangkap ke depan dan wajib makan menonaktifkan geser biasa', () => {
+  it('Checkers Klasik: bidak biasa hanya menangkap ke depan dan wajib makan default Off (bisa dinyalakan On)', () => {
     const board = emptyBoard(8);
     board[3][2] = { id: 'b1', color: 'black', isKing: false };
     // Lawan tepat di belakang kiri-atas (tidak boleh dimakan mundur oleh Man Klasik)
     board[2][1] = { id: 'w-back', color: 'white', isKing: false };
-    // Lawan di depan kanan-bawah (wajib dimakan)
+    // Lawan di depan kanan-bawah
     board[4][3] = { id: 'w-front', color: 'white', isKing: false };
 
     const settings = createDefaultCheckersSettings();
-    const forcedSteps = getLegalStepsForBoard(board, 'black', settings, null);
+    expect(settings.forcedCapture).toBe(false);
+
+    // Default forcedCapture Off: boleh menangkap ke depan maupun geser biasa maju
+    const relaxedSteps = getLegalStepsForBoard(board, 'black', settings, null);
+    expect(relaxedSteps.length).toBeGreaterThan(1);
+    expect(relaxedSteps.some((s) => s.captured === null)).toBe(true);
+    expect(relaxedSteps.some((s) => sameCoord(s.to, { row: 5, col: 4 }))).toBe(true);
+
+    // Jika forcedCapture On, hanya langkah tangkap ke depan yang legal
+    const forcedSteps = getLegalStepsForBoard(
+      board,
+      'black',
+      { ...settings, forcedCapture: true },
+      null,
+    );
     expect(forcedSteps).toHaveLength(1);
     expect(forcedSteps[0].to).toEqual({ row: 5, col: 4 });
     expect(forcedSteps[0].captured).toEqual({ row: 4, col: 3 });
 
-    // Jika forcedCapture Off, geser biasa maju tetap diizinkan
-    const relaxedSteps = getLegalStepsForBoard(
-      board,
-      'black',
-      { ...settings, forcedCapture: false },
-      null,
-    );
-    expect(relaxedSteps.length).toBeGreaterThan(1);
-    expect(relaxedSteps.some((s) => s.captured === null)).toBe(true);
+    // Toggle cepat saat permainan aktif
+    let playing = makePlayingState(board);
+    expect(playing.settings.forcedCapture).toBe(false);
+    playing = setCheckersForcedCapture(playing, true);
+    expect(playing.settings.forcedCapture).toBe(true);
+    // Diabaikan jika sedang multiJump
+    playing = {
+      ...playing,
+      multiJump: {
+        piecePos: { row: 3, col: 2 },
+        capturedCoords: [{ row: 4, col: 3 }],
+        startPos: { row: 1, col: 0 },
+      },
+    };
+    const unchanged = setCheckersForcedCapture(playing, false);
+    expect(unchanged.settings.forcedCapture).toBe(true);
   });
 
   it('Checkers Klasik: mengunci bidak saat lompat berantai dan promosi ke Raja langsung mengakhiri giliran', () => {
@@ -131,19 +153,30 @@ describe('Checkers & Draughts — Aturan & Engine', () => {
     board[5][2] = { id: 'w2', color: 'white', isKing: false };
     board[5][4] = { id: 'w3', color: 'white', isKing: false }; // dimakan mundur setelah (6,3) -> (4,5)
 
-    const draughtsSettings: CheckersSettings = {
+    const draughtsForced: CheckersSettings = {
       ...createDefaultCheckersSettings(),
       variant: 'brazilian8',
+      forcedCapture: true,
     };
 
-    const steps = getLegalStepsForBoard(board, 'black', draughtsSettings, null);
-    // Majority Capture memaksa b2 (2 tangkapan) sehingga b1 (1 tangkapan) tidak legal
+    const steps = getLegalStepsForBoard(board, 'black', draughtsForced, null);
+    // Majority Capture saat Wajib Makan On memaksa b2 (2 tangkapan) sehingga b1 (1 tangkapan) tidak legal
     expect(steps).toHaveLength(1);
     expect(steps[0].from).toEqual({ row: 4, col: 1 });
     expect(steps[0].to).toEqual({ row: 6, col: 3 });
 
+    // Saat Wajib Makan Off (default), jalur 1 tangkapan b1 maupun geser biasa tetap tersedia
+    const draughtsFree: CheckersSettings = {
+      ...createDefaultCheckersSettings(),
+      variant: 'brazilian8',
+      forcedCapture: false,
+    };
+    const freeSteps = getLegalStepsForBoard(board, 'black', draughtsFree, null);
+    expect(freeSteps.some((s) => sameCoord(s.from, { row: 0, col: 5 }))).toBe(true);
+    expect(freeSteps.some((s) => s.captured === null)).toBe(true);
+
     // Jalankan langkah pertama Draughts: bidak w2 tetap di papan (delayed removal) sampai rantai selesai
-    const state = makePlayingState(board, {}, { variant: 'brazilian8' });
+    const state = makePlayingState(board, {}, { variant: 'brazilian8', forcedCapture: true });
     const hop1 = applyCheckersStep(state, 'p1', { row: 4, col: 1 }, { row: 6, col: 3 }, 2000);
     expect(hop1.state.board[5][2]).not.toBeNull();
     expect(hop1.state.multiJump?.piecePos).toEqual({ row: 6, col: 3 });
@@ -159,7 +192,7 @@ describe('Checkers & Draughts — Aturan & Engine', () => {
     const kingBoard = emptyBoard(8);
     kingBoard[1][0] = { id: 'bk', color: 'black', isKing: true };
     kingBoard[3][2] = { id: 'w-far', color: 'white', isKing: false };
-    const kingSteps = getLegalStepsForBoard(kingBoard, 'black', draughtsSettings, null);
+    const kingSteps = getLegalStepsForBoard(kingBoard, 'black', draughtsForced, null);
     // Bisa mendarat di (4,3), (5,4), (6,5), (7,6) setelah melompati (3,2)
     expect(kingSteps.map((s) => s.to)).toEqual([
       { row: 4, col: 3 },

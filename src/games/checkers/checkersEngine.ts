@@ -26,7 +26,7 @@ export const DRAW_QUIET_MOVE_LIMIT = 40;
 export function createDefaultCheckersSettings(): CheckersSettings {
   return {
     variant: 'classic',
-    forcedCapture: true,
+    forcedCapture: false,
     firstTurn: 'black',
     hostColor: 'black',
     turnTimerSec: 0,
@@ -145,6 +145,24 @@ export function updateCheckersSettings(
     board,
     players,
     currentTurn: settings.firstTurn,
+  };
+}
+
+/**
+ * Mengubah status Wajib Makan di ruang tunggu maupun di tengah permainan (selama tidak sedang multi-jump).
+ */
+export function setCheckersForcedCapture(
+  state: CheckersState,
+  enabled: boolean,
+): CheckersState {
+  if (state.phase === 'finished' || state.multiJump !== null) return state;
+  if (state.settings.forcedCapture === enabled) return state;
+  return {
+    ...state,
+    settings: {
+      ...state.settings,
+      forcedCapture: enabled,
+    },
   };
 }
 

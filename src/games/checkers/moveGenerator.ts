@@ -385,7 +385,9 @@ export function getLegalStepsForBoard(
       lockedPiece,
       multiJump.capturedCoords,
     );
-    return filterBestCaptureFirstSteps(paths);
+    return settings.forcedCapture
+      ? filterBestCaptureFirstSteps(paths)
+      : dedupeFirstSteps(paths);
   }
 
   const pieceCoords = collectPlayerPieceCoords(board, color);
@@ -416,9 +418,8 @@ export function getLegalStepsForBoard(
   }
 
   if (allCapturePaths.length > 0) {
-    const bestCaptureSteps = filterBestCaptureFirstSteps(allCapturePaths);
     if (settings.forcedCapture) {
-      return bestCaptureSteps;
+      return filterBestCaptureFirstSteps(allCapturePaths);
     }
 
     const simpleSteps: CheckersMoveStep[] = [];
@@ -430,7 +431,7 @@ export function getLegalStepsForBoard(
           : getSimpleMoveStepsForPiece(board, pos, piece)),
       );
     }
-    return [...bestCaptureSteps, ...simpleSteps];
+    return [...dedupeFirstSteps(allCapturePaths), ...simpleSteps];
   }
 
   const simpleSteps: CheckersMoveStep[] = [];
@@ -445,19 +446,10 @@ export function getLegalStepsForBoard(
   return simpleSteps;
 }
 
-function filterBestCaptureFirstSteps(paths: CapturePath[]): CheckersMoveStep[] {
-  if (paths.length === 0) return [];
-  let maxLen = 0;
-  for (const p of paths) {
-    if (p.capturedCoords.length > maxLen) {
-      maxLen = p.capturedCoords.length;
-    }
-  }
-
+function dedupeFirstSteps(paths: CapturePath[]): CheckersMoveStep[] {
   const seen = new Set<string>();
   const firstSteps: CheckersMoveStep[] = [];
   for (const p of paths) {
-    if (p.capturedCoords.length !== maxLen) continue;
     const step = p.steps[0];
     if (!step) continue;
     const key = `${coordKey(step.from)}->${coordKey(step.to)}`;
@@ -467,6 +459,20 @@ function filterBestCaptureFirstSteps(paths: CapturePath[]): CheckersMoveStep[] {
     }
   }
   return firstSteps;
+}
+
+function filterBestCaptureFirstSteps(paths: CapturePath[]): CheckersMoveStep[] {
+  if (paths.length === 0) return [];
+  let maxLen = 0;
+  for (const p of paths) {
+    if (p.capturedCoords.length > maxLen) {
+      maxLen = p.capturedCoords.length;
+    }
+  }
+
+  return dedupeFirstSteps(
+    paths.filter((p) => p.capturedCoords.length === maxLen),
+  );
 }
 
 export function getLegalStepsForState(state: CheckersState): CheckersMoveStep[] {
@@ -585,6 +591,9 @@ export function getCompleteTurnSequences(
       lockedPiece,
       multiJump.capturedCoords,
     );
+    if (!settings.forcedCapture) {
+      return paths.map((p) => p.steps);
+    }
     let maxLen = 0;
     for (const p of paths) {
       if (p.capturedCoords.length > maxLen) maxLen = p.capturedCoords.length;
@@ -608,7 +617,7 @@ export function getCompleteTurnSequences(
 
   let captureSeqs: CheckersMoveStep[][] = [];
   if (capturePaths.length > 0) {
-    if (draughts) {
+    if (draughts && settings.forcedCapture) {
       let maxLen = 0;
       for (const p of capturePaths) {
         if (p.capturedCoords.length > maxLen) maxLen = p.capturedCoords.length;

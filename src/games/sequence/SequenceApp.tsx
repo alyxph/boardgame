@@ -7,6 +7,7 @@ import type {
   ConnectionStatus,
   HostGameState,
   SanitizedGameState,
+  SequenceWinMode,
   TeamColor,
 } from '../../types/game';
 import { TEAM_LABELS } from '../../types/game';
@@ -275,6 +276,11 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     hostRef.current?.hostSetTeamCount(teamCount);
   }, []);
 
+  const handleSetWinMode = useCallback((mode: SequenceWinMode) => {
+    setErrorMessage(null);
+    hostRef.current?.hostSetWinMode(mode);
+  }, []);
+
   const handleAutoBalance = useCallback(() => {
     setErrorMessage(null);
     hostRef.current?.hostAutoBalanceTeams();
@@ -459,6 +465,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
           errorMessage={errorMessage}
           onSelectTeam={handleSelectTeam}
           onSetTeamCount={handleSetTeamCount}
+          onSetWinMode={handleSetWinMode}
           onAutoBalance={handleAutoBalance}
           onAddBot={handleAddBot}
           onRemoveBot={handleRemoveBot}
@@ -522,20 +529,32 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         </div>
       )}
 
-      {/* Banner pengumuman pemenang sebelum modal ringkasan muncul */}
-      {gameState.phase === 'finished' && gameState.winnerTeam && !showGameOverModal && (
+      {/* Banner pengumuman pemenang / seri sebelum modal ringkasan muncul */}
+      {gameState.phase === 'finished' && !showGameOverModal && (
         <div className="shrink-0 max-w-7xl w-full mx-auto px-2.5 sm:px-4 pt-2">
           <div
             role="status"
             aria-live="polite"
-            className={`rounded-xl border-2 px-4 py-2.5 shadow-md flex items-center justify-between gap-3 ${VICTORY_BANNER_STYLE[gameState.winnerTeam]}`}
+            className={`rounded-xl border-2 px-4 py-2.5 shadow-md flex items-center justify-between gap-3 ${
+              gameState.winnerTeam
+                ? VICTORY_BANNER_STYLE[gameState.winnerTeam]
+                : 'bg-slate-700 border-slate-900 text-white'
+            }`}
           >
             <div>
               <p className="text-sm sm:text-base font-extrabold tracking-wide uppercase">
-                {TEAM_LABELS[gameState.winnerTeam]} Menang!
+                {gameState.winnerTeam
+                  ? `${TEAM_LABELS[gameState.winnerTeam]} Menang!`
+                  : 'Pertandingan Seri!'}
               </p>
               <p className="text-xs opacity-90">
-                Berhasil menyelesaikan {gameState.targetSequences} Sequence.
+                {gameState.winMode === 'exhaust'
+                  ? gameState.finishReason === 'board_full'
+                    ? 'Papan penuh — pemenang ditentukan dari skor Sequence terbanyak.'
+                    : gameState.finishReason === 'cards_exhausted'
+                      ? 'Seluruh kartu habis — pemenang ditentukan dari skor Sequence terbanyak.'
+                      : 'Tidak ada langkah tersisa — pemenang ditentukan dari skor Sequence terbanyak.'
+                  : `Berhasil menyelesaikan ${gameState.targetSequences} Sequence.`}
               </p>
             </div>
             <button
@@ -589,6 +608,8 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
                   count: gameState.sequences.filter((s) => s.team === team).length,
                 }))}
                 targetSequences={gameState.targetSequences}
+                winMode={gameState.winMode}
+                deckCount={gameState.deckCount}
                 boardZoomed={boardZoomed}
                 onToggleBoardZoom={() => setBoardZoomed((z) => !z)}
                 selectedCardId={selectedCardId}
