@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ConnectionStatus } from '../types/game';
 import { GameGuideButton } from './GameGuide';
 import { GameSoundButton } from './GameSoundButton';
 import { gameCatalog, type SelectedGame } from './gameCatalog';
@@ -89,6 +90,126 @@ export function PlaySetup({
         <section className="setup-panel" aria-labelledby="setup-title">
           <div className="flex items-start justify-between gap-2">
             <h2 id="setup-title">Pilih cara bermain</h2>
+            <GameSoundButton light />
+          </div>
+          {children}
+        </section>
+      </main>
+    </div>
+  );
+}
+
+interface PlayWaitingRoomProps {
+  game: SelectedGame;
+  isBotRoom: boolean;
+  roomCode?: string;
+  connectionStatus?: ConnectionStatus;
+  copiedField?: 'code' | 'link' | null;
+  onCopyCode?: () => void;
+  onCopyLink?: () => void;
+  onLeaveRoom: () => void;
+  leaveLabel: string;
+  onBack?: () => void;
+  panelTitle?: string;
+  banner?: ReactNode;
+  children: ReactNode;
+}
+
+export function PlayWaitingRoom({
+  game,
+  isBotRoom,
+  roomCode,
+  connectionStatus = 'connected',
+  copiedField = null,
+  onCopyCode,
+  onCopyLink,
+  onLeaveRoom,
+  leaveLabel,
+  onBack,
+  panelTitle,
+  banner,
+  children,
+}: PlayWaitingRoomProps) {
+  const info = gameCatalog[game];
+  const connectionLabel =
+    connectionStatus === 'connected'
+      ? 'Terhubung'
+      : connectionStatus === 'connecting'
+        ? 'Menghubungkan'
+        : 'Terputus';
+
+  return (
+    <div className="play-page" data-game={game}>
+      <PlayNavigation onBack={onBack} />
+
+      {banner && <div className="play-container pt-4">{banner}</div>}
+
+      <main className="play-container setup-layout">
+        <section
+          className={`setup-cover room-cover tone-${info.tone}`}
+          aria-labelledby="room-game-title"
+        >
+          <img src={info.image} alt={info.alt} />
+          <div className="setup-cover-copy room-cover-copy">
+            <div className="room-cover-badges">
+              <span className="setup-category">
+                {info.category} <span>·</span> {info.players}
+              </span>
+              <span
+                className="room-status-pill"
+                data-status={isBotRoom ? 'connected' : connectionStatus}
+                role="status"
+              >
+                {isBotRoom ? 'Mode Lawan Bot' : connectionLabel}
+              </span>
+            </div>
+
+            <h1 id="room-game-title">{info.title}</h1>
+
+            {!isBotRoom && roomCode ? (
+              <div className="room-invite-box">
+                <p className="room-invite-caption">Kode Room</p>
+                <strong className="room-code-display">{roomCode}</strong>
+                {(onCopyCode || onCopyLink) && (
+                  <div className="room-invite-actions">
+                    {onCopyCode && (
+                      <button
+                        type="button"
+                        className="room-copy-code"
+                        onClick={onCopyCode}
+                      >
+                        {copiedField === 'code' ? 'Kode Disalin' : 'Salin Kode'}
+                      </button>
+                    )}
+                    {onCopyLink && (
+                      <button
+                        type="button"
+                        className="room-copy-link"
+                        onClick={onCopyLink}
+                      >
+                        {copiedField === 'link' ? 'Link Disalin' : 'Salin Link'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p>Atur opsi permainan dan pemain bot, lalu mulai bermain.</p>
+            )}
+
+            <div className="room-cover-footer">
+              <button type="button" onClick={onLeaveRoom}>
+                {leaveLabel}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="setup-panel room-panel" aria-labelledby="room-panel-title">
+          <div className="flex items-start justify-between gap-2">
+            <h2 id="room-panel-title">
+              {panelTitle ?? (isBotRoom ? 'Pengaturan permainan' : 'Ruang tunggu')}
+            </h2>
             <GameSoundButton light />
           </div>
           {children}

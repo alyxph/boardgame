@@ -1,7 +1,14 @@
 const SESSION_KEY_PREFIX = 'boardgame_session_v2_';
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 
-export type GameKind = 'sequence' | 'guesswho' | 'domino' | 'marrakech' | 'quoridor';
+export type GameKind =
+  | 'sequence'
+  | 'guesswho'
+  | 'domino'
+  | 'quoridor'
+  | 'tacta'
+  | 'trivia'
+  | 'checkers';
 
 export interface SavedClientSession {
   role: 'client';

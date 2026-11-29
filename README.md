@@ -4,7 +4,7 @@ Aplikasi web multiplayer board game **Sequence** yang berjalan 100% di sisi klie
 
 ## Fitur Utama
 - **Topologi Star P2P (Host-Authoritative):** Host menyimpan *source of truth* permainan (dek, tangan tiap pemain, papan 10x10, giliran, skor Sequence) dan hanya mengirim *sanitized state* ke tiap pemain.
-- **Gabung Mudah:** Gunakan kode room singkat (`SEQ-XXXX`) atau link undangan (`?room=SEQ-XXXX`).
+- **Gabung Mudah:** Gunakan kode room 4 angka (`4821`) atau link undangan (`?game=sequence&room=4821`).
 - **Opsi 1–2 Bot AI di Lobby:** Host dapat memilih 1 atau 2 Bot AI langsung saat membuat room atau menambah/menghapus Bot di ruang tunggu untuk mengetes permainan sendirian sebelum mabar.
 - **Aturan Resmi Sequence:**
   - Papan 10x10 susunan spiral standar dengan 4 kotak sudut `FREE` dan 48 kartu unik (masing-masing muncul 2 kali).

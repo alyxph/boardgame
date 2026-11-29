@@ -1,4 +1,4 @@
-export type GWTheme = 'people' | 'food';
+export type GWTheme = 'people' | 'food' | 'number';
 
 export type Gender = 'pria' | 'wanita';
 export type HairColor = 'hitam' | 'cokelat' | 'pirang' | 'merah' | 'putih';
@@ -56,12 +56,42 @@ export interface GWFoodItem {
   traits: FoodTraits;
 }
 
+export interface NumberTraits {
+  gt12: boolean;
+  twoDigits: boolean;
+  lte6: boolean;
+  between7And18: boolean;
+  teens: boolean;
+  gt18: boolean;
+  even: boolean;
+  prime: boolean;
+  mult3: boolean;
+  mult4: boolean;
+  mult5: boolean;
+  square: boolean;
+  hasDigit1: boolean;
+  hasDigit2: boolean;
+  endsHigh: boolean;
+  digitSumEven: boolean;
+  div24: boolean;
+  twenties: boolean;
+}
+
+export interface GWNumberItem {
+  id: string;
+  value: number;
+  name: string;
+  accentColor: string;
+  traits: NumberTraits;
+}
+
 export interface GWBoardItem {
   id: string;
   name: string;
   theme: GWTheme;
   character?: GWCharacter;
   food?: GWFoodItem;
+  numberItem?: GWNumberItem;
 }
 
 export interface PresetQuestion {

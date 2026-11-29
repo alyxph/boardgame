@@ -1,7 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs';
 import type { ConnectionStatus } from '../../types/game';
 import { RelayHostChannel, type PeerLink } from '../../network/mqttRelay';
-import { PEER_CONFIG, normalizeRoomCode } from '../../network/roomCode';
+import { PEER_CONFIG, generateRoomCode, normalizeRoomCode } from '../../network/roomCode';
 import { chooseDominoBotAction } from './botAi';
 import {
   addDominoBot,
@@ -36,19 +36,11 @@ const RELAY_SWEEP_INTERVAL_MS = 10000;
 const RELAY_PEER_TIMEOUT_MS = 18000;
 
 export function generateDominoRoomCode(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `DOM-${num}`;
+  return generateRoomCode();
 }
 
 export function normalizeDominoRoomCode(raw: string): string {
-  const cleaned = normalizeRoomCode(raw);
-  if (cleaned.startsWith('SEQ-')) {
-    return `DOM-${cleaned.slice(4)}`;
-  }
-  if (/^DOM\d{4}$/.test(cleaned)) {
-    return `DOM-${cleaned.slice(3)}`;
-  }
-  return cleaned;
+  return normalizeRoomCode(raw);
 }
 
 export function dominoRoomCodeToPeerId(roomCode: string): string {
@@ -136,17 +128,16 @@ export class DominoPeerHost {
   public startQuickBotMatch(
     hostPlayerId: string,
     hostName: string,
-    mode: DominoMode,
-    totalPlayers: number,
-    targetScore: number,
+    mode: DominoMode = 'team2v2',
+    totalPlayers = 4,
+    targetScore = 100,
   ): void {
     this.destroyed = false;
     this.offlineOnly = true;
     this.hostPlayerId = hostPlayerId;
 
-    const roomCode = generateDominoRoomCode();
     const initial = createInitialDominoHostState(
-      roomCode,
+      'MODE-BOT',
       hostPlayerId,
       hostName,
       mode,
@@ -156,20 +147,16 @@ export class DominoPeerHost {
       initial,
       mode === 'team2v2' ? 4 : totalPlayers,
     );
-    const started = startDominoMatch(filled);
-    this.state = started.state;
-    this.callbacks.onStatusChange(
-      'connected',
-      mode === 'team2v2' ? 'Mode Tim 2 vs 2 (vs Bot AI)' : 'Mode Solo vs Bot AI',
-    );
+    this.state = filled;
+    this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
     this.broadcastState();
   }
 
   public startP2P(
     hostPlayerId: string,
     hostName: string,
-    mode: DominoMode,
-    targetScore: number,
+    mode: DominoMode = 'team2v2',
+    targetScore = 100,
   ): void {
     this.destroyed = false;
     this.offlineOnly = false;
@@ -200,13 +187,10 @@ export class DominoPeerHost {
     this.roomActivated = false;
 
     const hasHumanClients = savedState.players.some((p) => !p.isHost && !p.isBot);
-    if (!hasHumanClients && savedState.phase !== 'waiting') {
+    if (savedState.roomCode === 'MODE-BOT' || (!hasHumanClients && savedState.phase !== 'waiting')) {
       this.offlineOnly = true;
       this.state = savedState;
-      this.callbacks.onStatusChange(
-        'connected',
-        savedState.mode === 'team2v2' ? 'Mode Tim 2 vs 2 (vs Bot AI)' : 'Mode Solo vs Bot AI',
-      );
+      this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
       this.broadcastState();
       return;
     }

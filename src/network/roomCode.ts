@@ -28,20 +28,12 @@ export const PEER_CONFIG: RTCConfiguration = {
 };
 
 export function generateRoomCode(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `SEQ-${num}`;
+  return String(Math.floor(1000 + Math.random() * 9000));
 }
 
 export function normalizeRoomCode(raw: string): string {
-  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, '');
-  if (!cleaned) return '';
-  if (/^\d{4}$/.test(cleaned)) {
-    return `SEQ-${cleaned}`;
-  }
-  if (/^SEQ\d{4}$/.test(cleaned)) {
-    return `SEQ-${cleaned.slice(3)}`;
-  }
-  return cleaned;
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  return /^\d{4}$/.test(cleaned) ? cleaned : '';
 }
 
 export function roomCodeToPeerId(roomCode: string): string {
@@ -84,6 +76,7 @@ export function buildShareableRoomUrl(roomCode: string): string {
   if (typeof window === 'undefined') return roomCode;
   const url = new URL(window.location.href);
   url.search = '';
+  url.searchParams.set('game', 'sequence');
   url.searchParams.set('room', roomCode);
   return url.toString();
 }

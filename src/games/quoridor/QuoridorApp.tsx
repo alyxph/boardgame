@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { GameHeader } from '../../components/GameHeader';
+import { PlayWaitingRoom } from '../../components/PlaySetup';
 import { useGameGuideOnStart } from '../../components/GameGuide';
 import { useGameSounds } from '../../audio/useGameSounds';
 import type { GameCue } from '../../audio/gameAudio';
@@ -69,7 +69,6 @@ export function QuoridorApp({
   );
   const [playerName, setPlayerName] = useState('');
   const [roomCodeInput, setRoomCodeInput] = useState(initialRoomCode);
-  const [maxPlayers, setMaxPlayers] = useState<2 | 4>(2);
 
   const [gameState, setGameState] = useState<QuoridorState | null>(null);
   const [actionMode, setActionMode] = useState<ActionMode>('move');
@@ -237,7 +236,7 @@ export function QuoridorApp({
     setRole('host');
 
     const host = attachHostInstance(cleanName);
-    host.startQuickBotMatch(playerIdRef.current, cleanName, maxPlayers);
+    host.startQuickBotMatch(playerIdRef.current, cleanName);
   };
 
   const handleSubmitCreate = (e: FormEvent) => {
@@ -253,7 +252,7 @@ export function QuoridorApp({
     setRole('host');
 
     const host = attachHostInstance(cleanName);
-    host.startP2P(playerIdRef.current, cleanName, maxPlayers);
+    host.startP2P(playerIdRef.current, cleanName);
   };
 
   const handleSubmitJoin = (e: FormEvent) => {
@@ -265,7 +264,7 @@ export function QuoridorApp({
       return;
     }
     if (!normalized) {
-      setErrorMessage('Masukkan kode room yang valid (misal: QRD-4821).');
+      setErrorMessage('Masukkan kode room 4 angka yang valid (misal: 4821).');
       return;
     }
     teardown();
@@ -389,30 +388,24 @@ export function QuoridorApp({
   const reconnectBannerCard =
     gameState && connectionStatus !== 'connected' ? (
       <div
-          role="status"
-          className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/95 border border-amber-300 px-3 py-2 text-xs text-amber-900 font-medium shadow-md"
+        role="status"
+        className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/95 border border-amber-300 px-3 py-2 text-xs text-amber-900 font-medium shadow-md"
+      >
+        <span>
+          {statusDetail ||
+            (connectionStatus === 'connecting'
+              ? 'Menyambung ulang koneksi...'
+              : 'Koneksi sedang terputus.')}
+        </span>
+        <button
+          type="button"
+          onClick={handleManualReconnect}
+          className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold"
         >
-          <span>
-            {statusDetail ||
-              (connectionStatus === 'connecting'
-                ? 'Menyambung ulang koneksi...'
-                : 'Koneksi sedang terputus.')}
-          </span>
-          <button
-            type="button"
-            onClick={handleManualReconnect}
-            className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold"
-          >
-        Sambung Sekarang
-      </button>
+          Sambung Sekarang
+        </button>
       </div >
     ) : null;
-
-  const reconnectBanner = reconnectBannerCard ? (
-    <div className="shrink-0 max-w-6xl w-full mx-auto px-3 pt-2 z-20">
-      {reconnectBannerCard}
-    </div>
-  ) : null;
 
   // 1. Lobby
   if (!gameState) {
@@ -427,8 +420,6 @@ export function QuoridorApp({
         onPlayerNameChange={setPlayerName}
         roomCodeInput={roomCodeInput}
         onRoomCodeChange={setRoomCodeInput}
-        maxPlayers={maxPlayers}
-        onMaxPlayersChange={setMaxPlayers}
         connectionStatus={connectionStatus}
         statusDetail={statusDetail}
         errorMessage={errorMessage}
@@ -444,170 +435,134 @@ export function QuoridorApp({
 
   // 2. Waiting Room
   if (gameState.phase === 'waiting') {
+    const isBotRoom = gameState.roomCode === 'MODE-BOT';
     const shareUrl = buildQRDShareUrl(gameState.roomCode);
     const canStart = gameState.players.length === gameState.maxPlayers;
 
     return (
-      <div className="game-table min-h-screen flex flex-col" data-game="quoridor">
-        <GameHeader
-          title="Quoridor"
-          room={gameState.roomCode}
-          sound={false}
-          onBack={handleGoHome}
-          onLeave={handleLeaveRoom}
-          leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}
-        />
-
-        {reconnectBanner}
-
-        <main className="flex-1 max-w-xl w-full mx-auto px-4 py-6 space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  Kode Room Quoridor
-                </p>
-                <p className="text-2xl font-mono font-extrabold text-[#183B56]">
-                  {gameState.roomCode}
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(gameState.roomCode, 'code')}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#183B56] hover:bg-slate-50"
-                >
-                  {copiedField === 'code' ? 'Kode Disalin' : 'Salin Kode'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(shareUrl, 'link')}
-                  className="px-3 py-1.5 rounded-lg bg-[#183B56] text-white text-xs font-semibold hover:bg-[#122D42]"
-                >
-                  {copiedField === 'link' ? 'Link Disalin' : 'Salin Link'}
-                </button>
-              </div>
-            </div>
-
-            {role === 'host' && (
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                <span className="text-xs font-bold text-slate-600">Mode Pemain</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {([2, 4] as const).map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      onClick={() => hostRef.current?.hostUpdateMaxPlayers(cnt)}
-                      className={[
-                        'px-3 py-1.5 rounded-lg text-xs font-bold border',
-                        gameState.maxPlayers === cnt
-                          ? 'bg-[#183B56] border-[#183B56] text-white'
-                          : 'bg-slate-50 border-slate-200 text-[#183B56]',
-                      ].join(' ')}
-                    >
-                      {cnt} Pemain
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wide text-[#183B56]">
-                  Pemain ({gameState.players.length}/{gameState.maxPlayers})
-                </h2>
-                {role === 'host' && gameState.players.length < gameState.maxPlayers && (
+      <PlayWaitingRoom
+        game="quoridor"
+        isBotRoom={isBotRoom}
+        roomCode={gameState.roomCode}
+        connectionStatus={connectionStatus}
+        copiedField={copiedField}
+        onCopyCode={() => copyToClipboard(gameState.roomCode, 'code')}
+        onCopyLink={() => copyToClipboard(shareUrl, 'link')}
+        onLeaveRoom={handleLeaveRoom}
+        leaveLabel={isBotRoom ? 'Ganti Mode' : role === 'host' ? 'Tutup Room' : 'Keluar Room'}
+        onBack={handleGoHome}
+        banner={reconnectBannerCard}
+      >
+        <div className="room-stack">
+          {role === 'host' ? (
+            <div>
+              <span className="room-label">Mode Pemain</span>
+              <div className="grid grid-cols-2 gap-2">
+                {([2, 4] as const).map((cnt) => (
                   <button
+                    key={cnt}
                     type="button"
-                    onClick={() => hostRef.current?.hostAddBot()}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#183B56] text-[11px] font-bold"
+                    aria-pressed={gameState.maxPlayers === cnt}
+                    onClick={() => hostRef.current?.hostUpdateMaxPlayers(cnt)}
+                    className="room-choice"
                   >
-                    + Tambah Bot AI
+                    {cnt} Pemain ({cnt === 2 ? '10 tembok' : '5 tembok'})
                   </button>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                {gameState.players.map((p) => {
-                  const meta = QUORIDOR_COLOR_META[p.color];
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className={`w-3 h-3 rounded-full shrink-0 ${meta.dotClass}`} />
-                        <span className="text-xs sm:text-sm font-bold text-[#183B56] truncate">
-                          {p.name}
-                        </span>
-                        {p.id === myId && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
-                            Anda
-                          </span>
-                        )}
-                        {p.isHost && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#183B56] text-white">
-                            Host
-                          </span>
-                        )}
-                        {p.isBot && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                            Bot AI
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded border ${meta.badgeClass}`}
-                        >
-                          {meta.label}
-                        </span>
-                        {role === 'host' && p.isBot && (
-                          <button
-                            type="button"
-                            onClick={() => hostRef.current?.hostRemoveBot(p.id)}
-                            className="text-[11px] font-semibold text-red-600 hover:underline"
-                          >
-                            Hapus
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                ))}
               </div>
             </div>
+          ) : (
+            <p className="text-sm text-[#53635a] font-medium">
+              Mode {gameState.maxPlayers} Pemain ({gameState.maxPlayers === 2 ? '10 tembok' : '5 tembok'} per pemain)
+            </p>
+          )}
 
-            {errorMessage && (
-              <p
-                role="alert"
-                className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-medium"
-              >
-                {errorMessage}
-              </p>
-            )}
+          <div className="room-section space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="room-label m-0">
+                Pemain ({gameState.players.length}/{gameState.maxPlayers})
+              </h3>
+              {role === 'host' && gameState.players.length < gameState.maxPlayers && (
+                <button
+                  type="button"
+                  onClick={() => hostRef.current?.hostAddBot()}
+                  className="room-pill-btn"
+                >
+                  + Tambah Bot
+                </button>
+              )}
+            </div>
 
-            {role === 'host' ? (
-              <button
-                type="button"
-                disabled={!canStart}
-                onClick={() => hostRef.current?.hostStartGame()}
-                className="w-full min-h-[44px] rounded-xl bg-[#183B56] hover:bg-[#122D42] disabled:opacity-50 text-white text-sm font-bold py-2.5 transition-colors"
-              >
-                {canStart
-                  ? 'Mulai Permainan'
-                  : `Menunggu ${gameState.maxPlayers - gameState.players.length} Pemain Lagi...`}
-              </button>
-            ) : (
-              <p className="text-xs text-slate-600 text-center">
-                Menunggu Host memulai permainan...
-              </p>
-            )}
+            <div className="space-y-1.5">
+              {gameState.players.map((p) => {
+                const meta = QUORIDOR_COLOR_META[p.color];
+                return (
+                  <div key={p.id} className="room-player-row">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-3 h-3 rounded-full shrink-0 ${meta.dotClass}`} />
+                      <span className="text-sm font-bold text-[#182621] truncate">
+                        {p.name}
+                      </span>
+                      {p.id === myId && (
+                        <span className="room-badge room-badge-me">Anda</span>
+                      )}
+                      {p.isHost && (
+                        <span className="room-badge room-badge-host">Host</span>
+                      )}
+                      {p.isBot && (
+                        <span className="room-badge room-badge-bot">Bot</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded border ${meta.badgeClass}`}
+                      >
+                        {meta.label}
+                      </span>
+                      {role === 'host' && p.isBot && (
+                        <button
+                          type="button"
+                          onClick={() => hostRef.current?.hostRemoveBot(p.id)}
+                          className="text-xs font-semibold text-red-700 hover:underline"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </main>
-      </div>
+
+          {errorMessage && (
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-medium"
+            >
+              {errorMessage}
+            </p>
+          )}
+
+          {role === 'host' ? (
+            <button
+              type="button"
+              disabled={!canStart}
+              onClick={() => hostRef.current?.hostStartGame()}
+              className="play-action"
+            >
+              {canStart
+                ? 'Mulai Permainan'
+                : `Menunggu ${gameState.maxPlayers - gameState.players.length} Pemain Lagi...`}
+            </button>
+          ) : (
+            <p className="text-sm text-[#53635a] text-center font-medium">
+              Menunggu Host memulai permainan...
+            </p>
+          )}
+        </div>
+      </PlayWaitingRoom>
     );
   }
 

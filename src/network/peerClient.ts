@@ -67,7 +67,7 @@ export class SequencePeerClient {
     const roomCode = normalizeRoomCode(rawRoomCode);
     if (!roomCode) {
       this.callbacks.onStatusChange('error', 'Kode room tidak valid.');
-      this.callbacks.onActionError('Masukkan kode room yang valid (misal: SEQ-4821).');
+      this.callbacks.onActionError('Masukkan kode room 4 angka yang valid (misal: 4821).');
       return;
     }
 

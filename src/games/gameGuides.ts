@@ -38,7 +38,7 @@ export const gameGuides: Record<SelectedGame, GameGuide> = {
   },
   guesswho: {
     name: 'Guess What?',
-    objective: 'Temukan kartu rahasia lawan (Tebak Orang atau Tebak Makanan) lebih dulu. Satu tebakan mengakhiri permainan. Jika tebakan salah, lawan menang.',
+    objective: 'Temukan kartu rahasia lawan (Tebak Orang, Tebak Makanan, atau Tebak Angka) lebih dulu. Satu tebakan mengakhiri permainan. Jika tebakan salah, lawan menang.',
     sections: [
       {
         title: 'Cara bermain',
@@ -99,6 +99,76 @@ export const gameGuides: Record<SelectedGame, GameGuide> = {
         items: [
           { label: 'Dilarang mengurung total.', text: 'Tembok tidak boleh tumpang tindih, menyilang, atau menutup seluruh jalur semua pemain menuju garis finish.' },
           { label: 'Kamera & shortcut.', text: 'Geser papan untuk memutar sudut pandang 2.5D, tekan tombol Sudut 2.5D / Tampak Atas (shortcut V) untuk mengintip di balik tembok, atau R untuk memutar orientasi tembok.' },
+        ],
+      },
+    ],
+  },
+  tacta: {
+    name: 'Tacta',
+    objective: 'Kumpulkan titik poin putih terbanyak yang masih terlihat di akhir permainan saat seluruh kartu telah dimainkan.',
+    sections: [
+      {
+        title: 'Cara mengambil giliran',
+        ordered: true,
+        items: [
+          { label: 'Pilih kartu mana saja dari tangan.', text: 'Seluruh sisa kartu di tangan ditampilkan terbuka. Saat kartu dipilih, bentuk di papan yang cocok akan menyala otomatis.' },
+          { label: 'Ketuk bentuk bercahaya atau seret langsung.', text: 'Ketuk bentuk yang menyala untuk melihat pratinjau lalu gunakan Opsi Lain (R) / Balik (F) dan tekan Pasang, atau langsung seret dan lepaskan kartu ke bentuk tersebut.' },
+          { label: 'Putar manual bila perlu.', text: 'Gunakan tombol Putar -45° / +45° (Q/R) dan Balik (F) kapan saja saat memilih atau menyeret kartu.' },
+        ],
+      },
+      {
+        title: 'Aturan penempatan & skor',
+        items: [
+          { label: 'Selalu di lapisan atas.', text: 'Kartu baru selalu diletakkan di atas kartu lama dengan menempelkan bentuk yang sama persis (persegi, persegi panjang, atau segitiga), kecuali dilarang menutupi 100% luas satu kartu lama.' },
+          { label: 'Titik poin terlihat.', text: 'Setiap titik poin putih bernilai +1 hanya jika tidak tertutup oleh kartu mana pun di atasnya. Jika tidak ada langkah legal, tekan Lewati.' },
+        ],
+      },
+    ],
+  },
+  trivia: {
+    name: 'Trivia Cepat',
+    objective: 'Kumpulkan poin terbanyak dengan menjawab soal cerdas cermat secara tepat dan secepat mungkin.',
+    sections: [
+      {
+        title: 'Alur setiap soal',
+        ordered: true,
+        items: [
+          { label: 'Baca soal di kartu utama.', text: 'Setelah hitung mundur, soal dan empat pilihan jawaban muncul serentak untuk semua pemain.' },
+          { label: 'Kunci jawaban secepatnya.', text: 'Ketuk salah satu pilihan (atau tekan tombol keyboard 1–4 / A–D). Pilihan hanya bisa diklik satu kali per soal.' },
+          { label: 'Reveal & klasemen.', text: 'Setelah semua menjawab atau waktu habis, kunci jawaban dan fakta singkat ditampilkan sebelum lanjut ke soal berikutnya.' },
+        ],
+      },
+      {
+        title: 'Sistem poin kecepatan',
+        items: [
+          { label: 'Poin dasar kecepatan (400–1.000).', text: 'Jawaban benar langsung memberi hingga 1.000 poin jika dijawab instan, dan turun bertahap hingga 400 poin menjelang waktu habis.' },
+          { label: 'Bonus Tercepat & Streak.', text: 'Penjawab benar #1 mendapat tambahan +100 poin (#2 mendapat +50 jika peserta 3 orang atau lebih). Menjawab benar 3 soal berturut-turut atau lebih memberi bonus streak hingga +150 poin.' },
+        ],
+      },
+    ],
+  },
+  checkers: {
+    name: 'Checkers & Draughts',
+    objective: 'Habiskan seluruh bidak lawan atau blokir semua langkah legal lawan untuk memenangkan pertandingan.',
+    sections: [
+      {
+        title: 'Checkers Klasik (8×8)',
+        items: [
+          { label: 'Gerak & makan.', text: 'Bidak biasa maju 1 petak diagonal dan melompati bidak lawan ke depan. Jika Wajib Makan aktif dan ada bidak yang bisa menangkap, Anda harus menangkapnya.' },
+          { label: 'Lompat berantai & Raja.', text: 'Lompatan berantai berlanjut dengan bidak yang sama hingga tidak ada tangkapan lagi. Mendarat di baris ujung lawan langsung promosi menjadi Raja (di Klasik, giliran berakhir setelah promosi).' },
+        ],
+      },
+      {
+        title: 'Draughts Internasional / Raja Terbang',
+        items: [
+          { label: 'Tangkap segala arah & Raja Terbang.', text: 'Bidak biasa boleh menangkap ke depan maupun ke belakang. Raja Terbang dapat meluncur bebas dan melompati bidak lawan dari jarak jauh di garis diagonal.' },
+          { label: 'Wajib Tangkap Terbanyak.', text: 'Jika ada beberapa jalur tangkap, Anda wajib memilih jalur yang memakan bidak lawan paling banyak. Bidak yang dilompati baru diangkat setelah rantai selesai.' },
+        ],
+      },
+      {
+        title: 'Hasil Seri',
+        items: [
+          { label: 'Seri otomatis atau sepakat.', text: 'Permainan seri otomatis setelah 40 langkah beruntun hanya menggeser Raja, pengulangan posisi 3 kali, atau melalui persetujuan Tawarkan Seri.' },
         ],
       },
     ],

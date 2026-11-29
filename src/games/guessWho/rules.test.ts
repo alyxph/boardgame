@@ -13,6 +13,13 @@ import {
   getFoodTraitBadges,
 } from './foods';
 import {
+  GW_NUMBERS,
+  GW_NUMBER_MAP,
+  NUMBER_PRESET_QUESTIONS,
+  evaluateNumberPresetQuestion,
+  getNumberTraitBadges,
+} from './numbers';
+import {
   answerGWQuestion,
   askGWQuestion,
   autoFlipByLastAnswer,
@@ -186,6 +193,70 @@ describe('Guess What? — Tema Tebak Makanan', () => {
     expect(botAsk.type).toBe('ASK');
     if (botAsk.type === 'ASK') {
       expect(FOOD_PRESET_QUESTIONS.some((q) => q.id === botAsk.presetId)).toBe(true);
+    }
+  });
+});
+
+describe('Guess What? — Tema Tebak Angka', () => {
+  it('memiliki 24 angka (1–24) dengan kombinasi jawaban pertanyaan yang 100% unik', () => {
+    expect(GW_NUMBERS.length).toBe(24);
+    const ids = new Set(GW_NUMBERS.map((n) => n.id));
+    expect(ids.size).toBe(24);
+
+    const signatures = new Set(
+      GW_NUMBERS.map((item) =>
+        NUMBER_PRESET_QUESTIONS.map((q) =>
+          evaluateNumberPresetQuestion(item, q.id) ? '1' : '0',
+        ).join(''),
+      ),
+    );
+    expect(signatures.size).toBe(24);
+
+    const twelve = GW_NUMBER_MAP.get('num_12')!;
+    const twelveBadges = getNumberTraitBadges(twelve);
+    expect(twelveBadges).toContain('2 Digit');
+    expect(twelveBadges).toContain('Genap');
+    expect(twelveBadges).toContain('Kelipatan 3');
+    expect(twelveBadges).toContain('Kelipatan 4');
+    expect(twelveBadges).toContain('Faktor dari 24');
+
+    const seven = GW_NUMBER_MAP.get('num_7')!;
+    const sevenBadges = getNumberTraitBadges(seven);
+    expect(sevenBadges).toContain('1 Digit');
+    expect(sevenBadges).toContain('Ganjil');
+    expect(sevenBadges).toContain('Bilangan Prima');
+  });
+
+  it('menjalankan permainan Tebak Angka penuh termasuk pertanyaan prima, auto-flip, dan Bot AI', () => {
+    let state = createInitialGWHostState('GW-3003', { id: 'p1', name: 'Bima' }, true, 'people');
+    state = setGWTheme(state, 'number');
+    expect(state.theme).toBe('number');
+
+    state = startGWGame(state, () => 0.1).state;
+    expect(state.phase).toBe('selecting');
+    expect(GW_NUMBER_MAP.has(state.secretCharacters['gw-bot'])).toBe(true);
+
+    const picked = selectGWSecretCharacter(state, 'p1', 'num_13').state;
+    expect(picked.phase).toBe('playing');
+
+    const asked = askGWQuestion(picked, 'p1', 'Apakah angka ini bilangan prima?', 'num_prime').state;
+    const expectedAns = evaluateNumberPresetQuestion(
+      GW_NUMBER_MAP.get(asked.secretCharacters['gw-bot'])!,
+      'num_prime',
+    )
+      ? 'yes'
+      : 'no';
+    expect(getBotAnswer(asked, 'gw-bot', 'num_prime')).toBe(expectedAns);
+
+    const answered = answerGWQuestion(asked, 'gw-bot', expectedAns).state;
+    const autoFlipped = autoFlipByLastAnswer(answered, 'p1').state;
+    expect(autoFlipped.flippedByPlayer['p1']).not.toContain(asked.secretCharacters['gw-bot']);
+
+    const botTurnState = endGWTurn(autoFlipped, 'p1').state;
+    const botAsk = chooseBotQuestionOrGuess(botTurnState, () => 0);
+    expect(botAsk.type).toBe('ASK');
+    if (botAsk.type === 'ASK') {
+      expect(NUMBER_PRESET_QUESTIONS.some((q) => q.id === botAsk.presetId)).toBe(true);
     }
   });
 });

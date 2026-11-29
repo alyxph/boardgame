@@ -1,7 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs';
 import type { ConnectionStatus } from '../../types/game';
 import { RelayHostChannel, type PeerLink } from '../../network/mqttRelay';
-import { PEER_CONFIG, normalizeRoomCode } from '../../network/roomCode';
+import { PEER_CONFIG, generateRoomCode, normalizeRoomCode } from '../../network/roomCode';
 import { chooseBotQuestionOrGuess, getBotAnswer } from './botAi';
 import {
   answerGWQuestion,
@@ -34,19 +34,11 @@ const RELAY_SWEEP_INTERVAL_MS = 10000;
 const RELAY_PEER_TIMEOUT_MS = 18000;
 
 export function generateGWRoomCode(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `GW-${num}`;
+  return generateRoomCode();
 }
 
 export function normalizeGWRoomCode(raw: string): string {
-  const cleaned = normalizeRoomCode(raw);
-  if (cleaned.startsWith('SEQ-')) {
-    return `GW-${cleaned.slice(4)}`;
-  }
-  if (/^GW\d{4}$/.test(cleaned)) {
-    return `GW-${cleaned.slice(2)}`;
-  }
-  return cleaned;
+  return normalizeRoomCode(raw);
 }
 
 export function gwRoomCodeToPeerId(roomCode: string): string {
@@ -144,9 +136,8 @@ export class GuessWhoPeerHost {
       true,
       theme,
     );
-    const started = startGWGame(initial);
-    this.state = started.state;
-    this.callbacks.onStatusChange('connected', 'Mode Solo vs Bot AI');
+    this.state = initial;
+    this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
     this.broadcastState();
   }
 

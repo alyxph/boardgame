@@ -32,22 +32,6 @@
   --table-line: #d4dfe5;
 }
 
-.game-table[data-game='marrakech'] {
-  --table-top: #4d2e28;
-  --table-accent: #f3c392;
-  --table-ink: #683f31;
-  --table-surface: #f4ece2;
-  --table-line: #e5d5c4;
-}
-
-.game-table[data-game='sushigo'] {
-  --table-top: #582f38;
-  --table-accent: #ffccba;
-  --table-ink: #633945;
-  --table-surface: #f6eeea;
-  --table-line: #e8d8d2;
-}
-
 .game-header {
   position: relative;
   z-index: 30;
@@ -182,7 +166,7 @@ button.game-room-code:hover { color: var(--table-accent, #e9bb82); }
 }
 
 .game-dock:where(footer),
-.game-dock:where(.sushi-hand, .guess-dock) { border-color: var(--table-line); }
+.game-dock:where(.guess-dock) { border-color: var(--table-line); }
 
 .game-panel {
   border: 1px solid var(--table-line);

@@ -5,10 +5,10 @@ import { SequenceApp } from './games/sequence/SequenceApp';
 import { GuessWhoApp } from './games/guessWho/GuessWhoApp';
 import { DominoApp } from './games/domino/DominoApp';
 import { QuoridorApp } from './games/quoridor/QuoridorApp';
+import { TactaApp } from './games/tacta/TactaApp';
+import { TriviaApp } from './games/trivia/TriviaApp';
+import { CheckersApp } from './games/checkers/CheckersApp';
 import { normalizeRoomCode } from './network/roomCode';
-import { normalizeGWRoomCode } from './games/guessWho/peerHost';
-import { normalizeDominoRoomCode } from './games/domino/peerHost';
-import { normalizeQRDRoomCode } from './games/quoridor/p2pManager';
 import { clearGameSession, loadGameSession } from './network/sessionPersistence';
 
 const gameApps = {
@@ -16,6 +16,9 @@ const gameApps = {
   guesswho: GuessWhoApp,
   domino: DominoApp,
   quoridor: QuoridorApp,
+  tacta: TactaApp,
+  trivia: TriviaApp,
+  checkers: CheckersApp,
 };
 
 function parseInitialRoute(): {
@@ -28,46 +31,46 @@ function parseInitialRoute(): {
   const params = new URLSearchParams(window.location.search);
   const gameParam = params.get('game')?.toLowerCase();
   const rawRoom = params.get('room') ?? '';
-  const upperRoom = rawRoom.trim().toUpperCase();
+  const roomCode = rawRoom ? normalizeRoomCode(rawRoom) : '';
 
-  if (gameParam === 'sushigo' || gameParam === 'marrakech' ||
-      upperRoom.startsWith('SGO') || upperRoom.startsWith('MRK')) {
-    return { screen: 'home', roomCode: '' };
+  if (gameParam === 'checkers') {
+    return { screen: 'checkers', roomCode };
   }
 
-  if (gameParam === 'quoridor' || upperRoom.startsWith('QRD')) {
-    return {
-      screen: 'quoridor',
-      roomCode: rawRoom ? normalizeQRDRoomCode(rawRoom) : '',
-    };
+  if (gameParam === 'trivia') {
+    return { screen: 'trivia', roomCode };
   }
 
-  if (gameParam === 'domino' || upperRoom.startsWith('DOM')) {
-    return {
-      screen: 'domino',
-      roomCode: rawRoom ? normalizeDominoRoomCode(rawRoom) : '',
-    };
+  if (gameParam === 'tacta') {
+    return { screen: 'tacta', roomCode };
   }
 
-  if (
-    gameParam === 'guesswho' ||
-    gameParam === 'guesswhat' ||
-    upperRoom.startsWith('GW')
-  ) {
-    return {
-      screen: 'guesswho',
-      roomCode: rawRoom ? normalizeGWRoomCode(rawRoom) : '',
-    };
+  if (gameParam === 'quoridor') {
+    return { screen: 'quoridor', roomCode };
+  }
+
+  if (gameParam === 'domino') {
+    return { screen: 'domino', roomCode };
+  }
+
+  if (gameParam === 'guesswho' || gameParam === 'guesswhat') {
+    return { screen: 'guesswho', roomCode };
   }
 
   if (gameParam === 'sequence' || rawRoom) {
-    return {
-      screen: 'sequence',
-      roomCode: rawRoom ? normalizeRoomCode(rawRoom) : '',
-    };
+    return { screen: 'sequence', roomCode };
   }
 
   // Jika user tidak sengaja refresh/tutup layar saat masih dalam room, pulihkan game terakhir
+  if (loadGameSession('checkers')) {
+    return { screen: 'checkers', roomCode: '' };
+  }
+  if (loadGameSession('trivia')) {
+    return { screen: 'trivia', roomCode: '' };
+  }
+  if (loadGameSession('tacta')) {
+    return { screen: 'tacta', roomCode: '' };
+  }
   if (loadGameSession('quoridor')) {
     return { screen: 'quoridor', roomCode: '' };
   }
@@ -93,8 +96,10 @@ export default function App() {
     clearGameSession('sequence');
     clearGameSession('guesswho');
     clearGameSession('domino');
-    clearGameSession('marrakech');
     clearGameSession('quoridor');
+    clearGameSession('tacta');
+    clearGameSession('trivia');
+    clearGameSession('checkers');
     setInitialRoomCode('');
     setScreen('home');
     if (typeof window !== 'undefined' && window.location.search) {

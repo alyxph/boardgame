@@ -35,6 +35,33 @@ export const gameCatalog = {
     description: 'Cari rute ke seberang papan sambil mengatur posisi penghalang.',
     tone: 'sequence',
   },
+  tacta: {
+    title: 'Tacta',
+    image: '/images/tacta-cover.svg',
+    alt: 'Susunan kartu geometri Tacta yang saling menutup di sudut 45 derajat',
+    players: '2–6 pemain',
+    category: 'Strategi geometri',
+    description: 'Tutup bentuk yang sejenis, putar 45°, dan lindungi titik poin Anda.',
+    tone: 'tacta',
+  },
+  trivia: {
+    title: 'Trivia Cepat',
+    image: '/images/trivia-cover.svg',
+    alt: 'Kartu pertanyaan trivia berwarna terakota dengan empat pilihan jawaban',
+    players: '2–12 pemain',
+    category: 'Cerdas cermat',
+    description: 'Adu cepat menjawab kuis nusantara, film, musik, sains, dan olahraga.',
+    tone: 'trivia',
+  },
+  checkers: {
+    title: 'Checkers & Draughts',
+    image: '/images/checkers-cover.svg',
+    alt: 'Papan catur dam biru sian dengan cakram bidak hitam dan putih',
+    players: '2 pemain',
+    category: 'Papan strategi',
+    description: 'Tangkap seluruh bidak lawan dengan lompatan berantai dan Raja Terbang.',
+    tone: 'checkers',
+  },
 } as const;
 
 export type SelectedGame = keyof typeof gameCatalog;

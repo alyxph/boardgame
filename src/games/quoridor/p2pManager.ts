@@ -1,7 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs';
 import type { ConnectionStatus } from '../../types/game';
 import { RelayClientChannel, RelayHostChannel, type PeerLink } from '../../network/mqttRelay';
-import { PEER_CONFIG, normalizeRoomCode } from '../../network/roomCode';
+import { PEER_CONFIG, generateRoomCode, normalizeRoomCode } from '../../network/roomCode';
 import {
   addQuoridorBot,
   applyMovePawn,
@@ -38,19 +38,11 @@ const WAKE_VERIFY_TIMEOUT_MS = 4000;
 const RECONNECT_DELAYS_MS = [1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 10000, 12000] as const;
 
 export function generateQRDRoomCode(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `QRD-${num}`;
+  return generateRoomCode();
 }
 
 export function normalizeQRDRoomCode(raw: string): string {
-  const cleaned = normalizeRoomCode(raw);
-  if (cleaned.startsWith('SEQ-')) {
-    return `QRD-${cleaned.slice(4)}`;
-  }
-  if (/^QRD\d{4}$/.test(cleaned)) {
-    return `QRD-${cleaned.slice(3)}`;
-  }
-  return cleaned;
+  return normalizeRoomCode(raw);
 }
 
 export function qrdRoomCodeToPeerId(roomCode: string): string {
@@ -138,31 +130,26 @@ export class QuoridorPeerHost {
   public startQuickBotMatch(
     hostPlayerId: string,
     hostName: string,
-    maxPlayers: 2 | 4,
+    maxPlayers: 2 | 4 = 2,
   ): void {
     this.destroyed = false;
     this.offlineOnly = true;
     this.hostPlayerId = hostPlayerId;
 
-    const roomCode = generateQRDRoomCode();
-    let current = createInitialQuoridorState(roomCode, hostPlayerId, hostName, maxPlayers);
+    let current = createInitialQuoridorState('MODE-BOT', hostPlayerId, hostName, maxPlayers);
     const botCount = maxPlayers - 1;
     for (let i = 0; i < botCount; i++) {
       current = addQuoridorBot(current).state;
     }
-    const started = startQuoridorGame(current);
-    this.state = started.state;
-    this.callbacks.onStatusChange(
-      'connected',
-      `Mode Solo ${maxPlayers}P vs Bot AI`,
-    );
+    this.state = current;
+    this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
     this.broadcastState();
   }
 
   public startP2P(
     hostPlayerId: string,
     hostName: string,
-    maxPlayers: 2 | 4,
+    maxPlayers: 2 | 4 = 2,
   ): void {
     this.destroyed = false;
     this.offlineOnly = false;
@@ -187,10 +174,10 @@ export class QuoridorPeerHost {
     this.roomActivated = false;
 
     const hasHumanClients = savedState.players.some((p) => !p.isHost && !p.isBot);
-    if (!hasHumanClients && savedState.phase !== 'waiting') {
+    if (savedState.roomCode === 'MODE-BOT' || (!hasHumanClients && savedState.phase !== 'waiting')) {
       this.offlineOnly = true;
       this.state = savedState;
-      this.callbacks.onStatusChange('connected', 'Mode Solo vs Bot AI');
+      this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
       this.broadcastState();
       return;
     }
@@ -603,12 +590,12 @@ export class QuoridorPeerHost {
       const res =
         decision.type === 'wall'
           ? applyPlaceWall(
-              this.state,
-              botId,
-              decision.r,
-              decision.c,
-              decision.orientation,
-            )
+            this.state,
+            botId,
+            decision.r,
+            decision.c,
+            decision.orientation,
+          )
           : applyMovePawn(this.state, botId, { r: decision.r, c: decision.c });
 
       if (!res.error) {
@@ -639,7 +626,15 @@ export class QuoridorPeerHost {
 
   public hostUpdateMaxPlayers(maxPlayers: 2 | 4): void {
     if (!this.state) return;
-    this.state = updateQuoridorSettings(this.state, maxPlayers);
+    let next = updateQuoridorSettings(this.state, maxPlayers);
+    if (this.offlineOnly && maxPlayers === 4) {
+      while (next.players.length < 4) {
+        const res = addQuoridorBot(next);
+        if (res.error) break;
+        next = res.state;
+      }
+    }
+    this.state = next;
     this.broadcastState();
   }
 
@@ -785,7 +780,7 @@ export class QuoridorPeerClient {
     const roomCode = normalizeQRDRoomCode(rawRoomCode);
     if (!roomCode) {
       this.callbacks.onStatusChange('error', 'Kode room tidak valid.');
-      this.callbacks.onActionError('Masukkan kode room yang valid (misal: QRD-4821).');
+      this.callbacks.onActionError('Masukkan kode room 4 angka yang valid (misal: 4821).');
       return;
     }
 

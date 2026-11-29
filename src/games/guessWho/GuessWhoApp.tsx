@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { GameHeader } from '../../components/GameHeader';
-import { ModePicker, PlaySetup } from '../../components/PlaySetup';
+import { ModePicker, PlaySetup, PlayWaitingRoom } from '../../components/PlaySetup';
 import { useGameGuideOnStart } from '../../components/GameGuide';
 import { getGuessCues } from '../../audio/gameSoundCues';
 import { useGameSounds } from '../../audio/useGameSounds';
@@ -25,6 +25,7 @@ import {
 } from './peerHost';
 import { GuessWhoPeerClient } from './peerClient';
 import {
+  GW_THEMES,
   GW_THEME_META,
   evaluateThemeQuestion,
   getThemeItemMap,
@@ -47,7 +48,6 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   const [lobbyMode, setLobbyMode] = useState<'solo' | 'create' | 'join'>(
     initialRoomCode ? 'join' : 'solo',
   );
-  const [selectedTheme, setSelectedTheme] = useState<GWTheme>('people');
   const [playerName, setPlayerName] = useState('');
   const [roomCodeInput, setRoomCodeInput] = useState(initialRoomCode);
 
@@ -200,7 +200,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   }, [gameState?.phase]);
 
   const startHostSession = useCallback(
-    (mode: 'solo' | 'create', name: string, theme: GWTheme) => {
+    (mode: 'solo' | 'create', name: string) => {
       teardown();
       setErrorMessage(null);
       setHostClosedInfo(null);
@@ -208,9 +208,9 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
 
       const host = attachHostInstance(name);
       if (mode === 'solo') {
-        host.startSoloVsBot(playerIdRef.current, name, theme);
+        host.startSoloVsBot(playerIdRef.current, name);
       } else {
-        host.startP2P(playerIdRef.current, name, theme);
+        host.startP2P(playerIdRef.current, name);
       }
     },
     [teardown, attachHostInstance],
@@ -234,12 +234,15 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     setErrorMessage(null);
     const name = playerName.trim() || 'Pemain 1';
     if (lobbyMode === 'solo') {
-      startHostSession('solo', name, selectedTheme);
+      startHostSession('solo', name);
     } else if (lobbyMode === 'create') {
-      startHostSession('create', name, selectedTheme);
+      startHostSession('create', name);
     } else {
       const normalized = normalizeGWRoomCode(roomCodeInput);
-      if (!normalized) return;
+      if (!normalized) {
+        setErrorMessage('Masukkan kode room 4 angka yang valid (misal: 4821).');
+        return;
+      }
       startClientSession(name, normalized);
     }
   };
@@ -287,7 +290,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     else clientRef.current?.selectSecret(characterId);
   };
 
-  const activeTheme: GWTheme = gameState?.theme ?? selectedTheme;
+  const activeTheme: GWTheme = gameState?.theme ?? 'people';
   const themeMeta = GW_THEME_META[activeTheme];
   const themeItems = useMemo(() => getThemeItems(activeTheme), [activeTheme]);
   const themeItemMap = useMemo(() => getThemeItemMap(activeTheme), [activeTheme]);
@@ -424,45 +427,6 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
             />
           </div>
 
-          {lobbyMode !== 'join' && (
-            <div>
-              <span className="setup-field-label">
-                Pilih Kategori Tebakan
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {(['people', 'food'] as const).map((themeId) => {
-                  const info = GW_THEME_META[themeId];
-                  const active = selectedTheme === themeId;
-                  return (
-                    <button
-                      key={themeId}
-                      type="button"
-                      disabled={isConnecting}
-                      data-choice
-                      aria-pressed={active}
-                      onClick={() => setSelectedTheme(themeId)}
-                      className={[
-                        'rounded-xl border p-3 text-left transition-colors',
-                        active
-                          ? 'border-[#183B56] bg-[#183B56] text-white'
-                          : 'border-slate-200 bg-slate-50 text-[#183B56] hover:bg-slate-100',
-                      ].join(' ')}
-                    >
-                      <p className="text-xs sm:text-sm font-extrabold">{info.label}</p>
-                      <p
-                        className={`text-[11px] mt-0.5 leading-snug ${
-                          active ? 'text-slate-200' : 'text-slate-500'
-                        }`}
-                      >
-                        {info.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {lobbyMode === 'join' && (
             <div>
               <label
@@ -474,12 +438,15 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               <input
                 id="gw-room-code"
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
                 required
                 disabled={isConnecting}
                 value={roomCodeInput}
-                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                placeholder="Contoh: GW-4821"
-                className="setup-field font-mono uppercase"
+                onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="Contoh: 4821"
+                className="setup-field font-mono tracking-wider"
               />
             </div>
           )}
@@ -511,9 +478,9 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
             {isConnecting
               ? 'Menghubungkan...'
               : lobbyMode === 'solo'
-                ? 'Mulai Main Lawan Bot AI'
+                ? 'Siapkan Permainan'
                 : lobbyMode === 'create'
-                  ? 'Buat Room P2P (2 Pemain)'
+                  ? 'Buat Room'
                   : 'Gabung ke Room'}
           </button>
         </form>
@@ -554,11 +521,10 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           <button
             type="button"
             onClick={handleLeaveRoom}
-            className={`w-full min-h-[44px] rounded-lg text-sm font-semibold py-2.5 px-4 ${
-              hostClosedInfo.canRetry
-                ? 'border border-slate-300 text-[#183B56] hover:bg-slate-50'
-                : 'bg-[#183B56] text-white'
-            }`}
+            className={`w-full min-h-[44px] rounded-lg text-sm font-semibold py-2.5 px-4 ${hostClosedInfo.canRetry
+              ? 'border border-slate-300 text-[#183B56] hover:bg-slate-50'
+              : 'bg-[#183B56] text-white'
+              }`}
           >
             Keluar Room
           </button>
@@ -570,158 +536,129 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   // --- 2. RUANG TUNGGU P2P ---
   if (gameState.phase === 'waiting') {
     return (
-      <div className="game-table play-page room-page flex flex-col" data-game="guesswho">
-        <GameHeader
-          title="Guess What?"
-          room={gameState.roomCode}
-          sound={false}
+      <>
+        <PlayWaitingRoom
+          game="guesswho"
+          isBotRoom={gameState.vsBot}
+          roomCode={gameState.roomCode}
+          connectionStatus={connectionStatus}
+          copiedField={copiedField}
+          onCopyCode={() => handleCopy('code')}
+          onCopyLink={() => handleCopy('link')}
+          onLeaveRoom={handleLeaveRoom}
+          leaveLabel={gameState.vsBot ? 'Ganti Mode' : role === 'host' ? 'Tutup Room' : 'Keluar Room'}
           onBack={handleGoHome}
-          onLeave={handleLeaveRoom}
-          leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}
-        />
-
-        <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-4">
-          <section className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        >
+          <div className="room-stack">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Kode Room Guess What? · {themeMeta.label}
-              </p>
-              <p className="text-2xl font-bold font-mono tracking-wider text-[#183B56]">
-                {gameState.roomCode}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopy('code')}
-                className="min-h-[42px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-[#183B56] hover:bg-slate-50"
-              >
-                {copiedField === 'code' ? 'Kode Disalin' : 'Salin Kode'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopy('link')}
-                className="min-h-[42px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#183B56] text-white hover:bg-[#122D42]"
-              >
-                {copiedField === 'link' ? 'Link Disalin' : 'Salin Link'}
-              </button>
-            </div>
-          </section>
-
-          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-slate-100">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                Tema Tebakan: <strong className="text-[#183B56]">{themeMeta.label}</strong>
-              </span>
-              {role === 'host' && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['people', 'food'] as const).map((tId) => (
+              <span className="room-label">Tema Tebakan</span>
+              {role === 'host' ? (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {GW_THEMES.map((tId) => (
                     <button
                       key={tId}
                       type="button"
+                      aria-pressed={activeTheme === tId}
                       onClick={() => hostRef.current?.hostSetTheme(tId)}
-                      className={[
-                        'px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors',
-                        activeTheme === tId
-                          ? 'bg-[#183B56] border-[#183B56] text-white'
-                          : 'bg-slate-50 border-slate-200 text-[#183B56] hover:bg-slate-100',
-                      ].join(' ')}
+                      className="room-choice"
                     >
                       {GW_THEME_META[tId].label}
                     </button>
                   ))}
                 </div>
+              ) : (
+                <p className="text-sm font-bold text-[#182621]">{themeMeta.label}</p>
               )}
             </div>
 
-            <h2 className="text-sm font-bold text-[#183B56]">
-              Pemain ({gameState.players.length}/2)
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[0, 1].map((slot) => {
-                const p = gameState.players[slot];
-                const isBlue = slot === 0;
-                return (
-                  <div
-                    key={slot}
-                    className={`rounded-xl border-2 p-3.5 ${
-                      isBlue
-                        ? 'border-[#1D74F5] bg-blue-50/50'
-                        : 'border-red-500 bg-red-50/40'
-                    }`}
-                  >
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                      Papan {isBlue ? 'Biru' : 'Merah'}
-                    </p>
-                    {p ? (
-                      <p className="text-sm font-bold text-[#183B56] mt-1">
-                        {p.name}
-                        {p.id === gameState.myPlayerId ? ' (Anda)' : ''}
+            <div className="room-section space-y-2.5">
+              <h3 className="room-label m-0">
+                Pemain ({gameState.players.length}/2)
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {[0, 1].map((slot) => {
+                  const p = gameState.players[slot];
+                  const isBlue = slot === 0;
+                  return (
+                    <div
+                      key={slot}
+                      className={`rounded-xl border border-[#dfdfd5] border-l-4 p-3 ${
+                        isBlue
+                          ? 'border-l-[#3968a6] bg-[#f7f9fb]'
+                          : 'border-l-[#b2484b] bg-[#fbf7f7]'
+                      }`}
+                    >
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#53635a]">
+                        Papan {isBlue ? 'Biru' : 'Merah'}
                       </p>
-                    ) : (
-                      <p className="text-xs text-slate-400 italic mt-1">
-                        Menunggu pemain ke-2 bergabung...
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
+                      {p ? (
+                        <p className="text-sm font-bold text-[#182621] mt-1">
+                          {p.name}
+                          {p.id === gameState.myPlayerId ? ' (Anda)' : ''}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-[#67756d] italic mt-1">
+                          Menunggu pemain ke-2 bergabung...
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {!hostClosedInfo &&
-        !gameState.vsBot &&
-        ((role === 'client' &&
-          (connectionStatus === 'connecting' || connectionStatus === 'disconnected')) ||
-          (role === 'host' &&
-            (connectionStatus === 'connecting' ||
-              connectionStatus === 'disconnected' ||
-              connectionStatus === 'error'))) && (
-          <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
-            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950 font-medium">
-              <span>
-                {statusDetail ||
-                  (role === 'host'
-                    ? 'Menyambung ulang server room...'
-                    : 'Menyambung ulang ke Host secara otomatis...')}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (role === 'host') hostRef.current?.reconnectHostNow();
-                  else clientRef.current?.reconnectNow();
-                }}
-                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
-              >
-                Sambung Sekarang
-              </button>
-            </div>
-          </div>
-        )}
+              !gameState.vsBot &&
+              ((role === 'client' &&
+                (connectionStatus === 'connecting' || connectionStatus === 'disconnected')) ||
+                (role === 'host' &&
+                  (connectionStatus === 'connecting' ||
+                    connectionStatus === 'disconnected' ||
+                    connectionStatus === 'error'))) && (
+                <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950 font-medium">
+                  <span>
+                    {statusDetail ||
+                      (role === 'host'
+                        ? 'Menyambung ulang server room...'
+                        : 'Menyambung ulang ke Host secara otomatis...')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (role === 'host') hostRef.current?.reconnectHostNow();
+                      else clientRef.current?.reconnectNow();
+                    }}
+                    className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+                  >
+                    Sambung Sekarang
+                  </button>
+                </div>
+              )}
 
-      {errorMessage && (
+            {errorMessage && (
               <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800">
                 {errorMessage}
               </div>
             )}
 
-            <div className="flex justify-end pt-2 border-t border-slate-200">
-              {role === 'host' ? (
-                <button
-                  type="button"
-                  disabled={gameState.players.length !== 2}
-                  onClick={() => hostRef.current?.hostStartGame()}
-                  className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-lg bg-[#1D74F5] hover:bg-[#155CC9] disabled:bg-slate-300 text-white text-sm font-semibold"
-                >
-                  Mulai Permainan
-                </button>
-              ) : (
-                <p className="text-xs text-slate-500">Menunggu Host memulai permainan...</p>
-              )}
-            </div>
-          </section>
-        </main>
+            {role === 'host' ? (
+              <button
+                type="button"
+                disabled={gameState.players.length !== 2}
+                onClick={() => hostRef.current?.hostStartGame()}
+                className="play-action"
+              >
+                Mulai Permainan
+              </button>
+            ) : (
+              <p className="text-sm text-[#53635a] text-center font-medium">
+                Menunggu Host memulai permainan...
+              </p>
+            )}
+          </div>
+        </PlayWaitingRoom>
         {hostDisconnectedOverlay}
-      </div>
+      </>
     );
   }
 
@@ -767,7 +704,13 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
               <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
                 <div>
                   <h2 className="text-sm sm:text-base font-extrabold text-[#183B56]">
-                    Pilih {activeTheme === 'food' ? 'Makanan' : 'Karakter'} Rahasia Anda ({themeMeta.label})
+                    Pilih{' '}
+                    {activeTheme === 'food'
+                      ? 'Makanan'
+                      : activeTheme === 'number'
+                        ? 'Angka'
+                        : 'Karakter'}{' '}
+                    Rahasia Anda ({themeMeta.label})
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Pilih bebas 1 dari 24 {themeMeta.noun} yang harus ditebak{' '}
@@ -902,9 +845,8 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
           <div
             role="status"
-            className={`rounded-xl border-2 px-4 py-2.5 shadow-md flex items-center justify-between gap-3 text-white ${
-              didIWin ? 'bg-[#15803D] border-[#0B5226]' : 'bg-[#DC2626] border-[#991B1B]'
-            }`}
+            className={`rounded-xl border-2 px-4 py-2.5 shadow-md flex items-center justify-between gap-3 text-white ${didIWin ? 'bg-[#15803D] border-[#0B5226]' : 'bg-[#DC2626] border-[#991B1B]'
+              }`}
           >
             <div>
               <p className="text-sm sm:text-base font-extrabold uppercase">
@@ -1051,11 +993,10 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
                   “{gameState.activeQuestion.text}”
                 </p>
                 <span
-                  className={`text-xs font-extrabold px-2.5 py-0.5 rounded shrink-0 text-white ${
-                    gameState.activeQuestion.answer === 'yes'
-                      ? 'bg-[#15803D]'
-                      : 'bg-[#DC2626]'
-                  }`}
+                  className={`text-xs font-extrabold px-2.5 py-0.5 rounded shrink-0 text-white ${gameState.activeQuestion.answer === 'yes'
+                    ? 'bg-[#15803D]'
+                    : 'bg-[#DC2626]'
+                    }`}
                 >
                   Jawaban: {gameState.activeQuestion.answer === 'yes' ? 'YA' : 'TIDAK'}
                 </span>
@@ -1108,7 +1049,13 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
                     : 'bg-amber-50 text-amber-900 border-amber-400 hover:bg-amber-100',
                 ].join(' ')}
               >
-                {guessMode ? 'Batal Menebak' : activeTheme === 'food' ? 'Tebak Makanan!' : 'Tebak Karakter!'}
+                {guessMode
+                  ? 'Batal Menebak'
+                  : activeTheme === 'food'
+                    ? 'Tebak Makanan!'
+                    : activeTheme === 'number'
+                      ? 'Tebak Angka!'
+                      : 'Tebak Karakter!'}
               </button>
             </div>
           ) : (
@@ -1342,9 +1289,8 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
                       </div>
                       {item.answer && (
                         <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-bold text-white shrink-0 ${
-                            item.answer === 'yes' ? 'bg-[#15803D]' : 'bg-[#DC2626]'
-                          }`}
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold text-white shrink-0 ${item.answer === 'yes' ? 'bg-[#15803D]' : 'bg-[#DC2626]'
+                            }`}
                         >
                           {item.answer === 'yes' ? 'YA' : 'TIDAK'}
                         </span>
@@ -1368,9 +1314,8 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           <div className="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-xl p-6 space-y-4">
             <div>
               <span
-                className={`inline-block text-xs font-bold uppercase px-2.5 py-1 rounded text-white ${
-                  didIWin ? 'bg-[#15803D]' : 'bg-[#DC2626]'
-                }`}
+                className={`inline-block text-xs font-bold uppercase px-2.5 py-1 rounded text-white ${didIWin ? 'bg-[#15803D]' : 'bg-[#DC2626]'
+                  }`}
               >
                 {didIWin ? 'Anda Menang!' : `${winner?.name ?? 'Lawan'} Menang`}
               </span>
@@ -1465,13 +1410,13 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
             onAction={
               isBoardContext
                 ? () => {
-                    if (guessMode) {
-                      setPendingGuessId(item.id);
-                    } else {
-                      sendToggleFlip(item.id);
-                    }
-                    setInspectedChar(null);
+                  if (guessMode) {
+                    setPendingGuessId(item.id);
+                  } else {
+                    sendToggleFlip(item.id);
                   }
+                  setInspectedChar(null);
+                }
                 : undefined
             }
             onClose={() => setInspectedChar(null)}

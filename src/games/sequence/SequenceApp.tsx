@@ -17,6 +17,7 @@ import { SequencePeerClient } from '../../network/peerClient';
 import {
   getOrCreatePlayerId,
   getRoomCodeFromUrl,
+  normalizeRoomCode,
   setSessionPlayerId,
 } from '../../network/roomCode';
 import {
@@ -223,13 +224,19 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
 
   const handleJoinRoom = useCallback(
     (playerName: string, roomCode: string) => {
+      const normalized = normalizeRoomCode(roomCode);
+      if (!normalized) {
+        setErrorMessage('Masukkan kode room 4 angka yang valid (misal: 4821).');
+        return;
+      }
+
       teardownNetwork();
       setErrorMessage(null);
       setHostClosedInfo(null);
       setRole('client');
 
-      const client = attachClientInstance(playerName, roomCode);
-      client.connect(roomCode, playerIdRef.current, playerName);
+      const client = attachClientInstance(playerName, normalized);
+      client.connect(normalized, playerIdRef.current, playerName);
     },
     [teardownNetwork, attachClientInstance],
   );
