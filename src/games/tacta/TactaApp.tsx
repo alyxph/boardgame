@@ -123,7 +123,10 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [hostClosedInfo, setHostClosedInfo] = useState<string | null>(null);
+  const [hostClosedInfo, setHostClosedInfo] = useState<{
+    reason: string;
+    canRetry: boolean;
+  } | null>(null);
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
 
   useWakeLock(Boolean(gameState));
@@ -140,6 +143,17 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     hostRef.current = null;
     clientRef.current?.leaveRoom(true);
     clientRef.current = null;
+  }, []);
+
+  const suspendForUnload = useCallback(() => {
+    if (hostRef.current) {
+      hostRef.current.suspendForUnload();
+      hostRef.current = null;
+    }
+    if (clientRef.current) {
+      clientRef.current.suspendForUnload();
+      clientRef.current = null;
+    }
   }, []);
 
   const attachHostInstance = useCallback((name: string) => {
@@ -189,11 +203,13 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         });
       },
       onActionError: (msg) => setErrorMessage(msg),
-      onHostClosed: (reason) => {
-        clearGameSession('tacta');
-        setHostClosedInfo(reason);
-        setGameState(null);
-        setRole(null);
+      onHostClosed: (reason, canRetry = false) => {
+        if (!canRetry) {
+          clearGameSession('tacta');
+          setGameState(null);
+          setRole(null);
+        }
+        setHostClosedInfo({ reason, canRetry });
       },
     });
     clientRef.current = client;
@@ -201,11 +217,15 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
   }, []);
 
   useEffect(() => {
+    const onUnload = () => suspendForUnload();
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
     return () => {
-      hostRef.current?.destroy(true);
-      clientRef.current?.leaveRoom(true);
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('pagehide', onUnload);
+      suspendForUnload();
     };
-  }, []);
+  }, [suspendForUnload]);
 
   // Pulihkan sesi Tacta tersimpan jika tidak masuk lewat link ?room=
   useEffect(() => {
@@ -223,7 +243,9 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       host.resumeFromSavedState(saved.playerId, saved.hostState);
     } else if (saved.role === 'client') {
       const client = attachClientInstance(saved.playerName, saved.roomCode);
-      client.connect(saved.roomCode, saved.playerId, saved.playerName);
+      client.connect(saved.roomCode, saved.playerId, saved.playerName, {
+        autoReconnect: true,
+      });
     }
   }, [attachClientInstance, attachHostInstance, initialRoomCode]);
 
@@ -793,6 +815,38 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     onBackToHome();
   };
 
+  const handleManualReconnect = () => {
+    if (role === 'host') {
+      hostRef.current?.reconnectHostNow();
+    } else if (role === 'client') {
+      setHostClosedInfo(null);
+      clientRef.current?.reconnectNow();
+    }
+  };
+
+  const reconnectBannerCard =
+    gameState && connectionStatus !== 'connected' ? (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-900 font-medium"
+      >
+        <span>
+          {hostClosedInfo?.reason ||
+            statusDetail ||
+            (connectionStatus === 'connecting'
+              ? 'Menyambung ulang koneksi...'
+              : 'Koneksi sedang terputus.')}
+        </span>
+        <button
+          type="button"
+          onClick={handleManualReconnect}
+          className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold shrink-0"
+        >
+          Sambung Sekarang
+        </button>
+      </div>
+    ) : null;
+
   const copyToClipboard = async (text: string, field: 'code' | 'link') => {
     try {
       await navigator.clipboard.writeText(text);
@@ -819,7 +873,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         connectionStatus={connectionStatus}
         statusDetail={statusDetail}
         errorMessage={errorMessage}
-        hostClosedInfo={hostClosedInfo}
+        hostClosedInfo={hostClosedInfo?.reason ?? null}
         onSubmitBot={handleSubmitBot}
         onSubmitCreate={handleSubmitCreate}
         onSubmitJoin={handleSubmitJoin}
@@ -846,6 +900,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         onLeaveRoom={handleLeaveRoom}
         leaveLabel={isBotRoom ? 'Ganti Mode' : role === 'host' ? 'Tutup Room' : 'Keluar Room'}
         onBack={handleGoHome}
+        banner={reconnectBannerCard}
       >
         <div className="room-stack">
           {role === 'host' ? (
@@ -1063,6 +1118,12 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         highlightedPlayerId={highlightedPlayerId}
         onHighlightPlayer={setHighlightedPlayerId}
       />
+
+      {reconnectBannerCard && (
+        <div className="shrink-0 max-w-6xl w-full mx-auto px-3 pt-2">
+          {reconnectBannerCard}
+        </div>
+      )}
 
       <main className="relative flex-1 min-h-0">
         <GameBoardCanvas

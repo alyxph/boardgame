@@ -352,7 +352,7 @@ export class RelayHostChannel {
   private closed = false;
   private readyFired = false;
 
-  constructor(game: 'sequence' | 'guesswho' | 'domino' | 'quoridor' | 'trivia' | 'checkers', roomCode: string, callbacks: RelayHostCallbacks) {
+  constructor(game: 'sequence' | 'guesswho' | 'domino' | 'quoridor' | 'trivia' | 'checkers' | 'tacta', roomCode: string, callbacks: RelayHostCallbacks) {
     this.game = game;
     this.roomCode = roomCode;
     this.callbacks = callbacks;
@@ -494,7 +494,7 @@ export class RelayClientChannel {
   private closed = false;
 
   constructor(
-    game: 'sequence' | 'guesswho' | 'domino' | 'quoridor' | 'trivia' | 'checkers',
+    game: 'sequence' | 'guesswho' | 'domino' | 'quoridor' | 'trivia' | 'checkers' | 'tacta',
     roomCode: string,
     callbacks: RelayClientCallbacks,
   ) {
