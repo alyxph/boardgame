@@ -1,22 +1,33 @@
-import { CARD_TEMPLATES, STARTER_CARD_TEMPLATE, getCardTemplate } from './cardTemplates';
+import {
+  STARTER_CARD_TEMPLATE,
+  getCardTemplate,
+  getTemplatesForSuitCount,
+} from './cardTemplates';
 import {
   computeBoardScores,
   computeSnapCandidates,
   computeVisibleDots,
+  findFreeAreaPosition,
   isPointInCardOBB,
   isShapeVisible,
+  normalizeAngleDeg,
+  validateFreeAreaPlacement,
+  type PlacementValidationOptions,
 } from './geometry';
 import {
   TACTA_PLAYER_COLORS,
   type BoardCard,
   type DeckCard,
   type PlaceCardAction,
+  type PlaceFreeAreaAction,
   type PlayerColor,
   type SnapCandidate,
   type TactaHostState,
+  type TactaPlayStyle,
   type TactaPlayer,
   type TactaPublicPlayer,
   type TactaSanitizedState,
+  type TactaSuitCount,
 } from './types';
 
 export const MIN_TACTA_PLAYERS = 2;
@@ -31,12 +42,56 @@ function shuffleArray<T>(items: readonly T[]): T[] {
   return arr;
 }
 
-function createPlayerDeck(playerId: string): DeckCard[] {
-  const shuffled = shuffleArray(CARD_TEMPLATES);
+function createPlayerDeck(playerId: string, suitCount: TactaSuitCount): DeckCard[] {
+  const templates = getTemplatesForSuitCount(suitCount);
+  const shuffled = shuffleArray(templates);
   return shuffled.map((tpl, idx) => ({
     id: `${playerId}-c${idx + 1}-${tpl.id}`,
     templateId: tpl.id,
   }));
+}
+
+/**
+ * Tumpukan kartu pemain bersifat tertutup dan hanya 2 kartu terluar (Atas & Bawah) yang boleh dipilih.
+ */
+export function getPlayableOuterCards(deck: readonly DeckCard[]): DeckCard[] {
+  if (deck.length === 0) return [];
+  if (deck.length === 1) return [deck[0]];
+  return [deck[0], deck[deck.length - 1]];
+}
+
+/**
+ * Penentu pemain pertama resmi Tacta:
+ * pemain dengan nilai titik (value) terkecil di salah satu dari 2 kartu terluarnya jalan dulu;
+ * jika seri, bandingkan jumlah gabungan kedua kartu terluarnya yang paling kecil.
+ */
+export function determineFirstPlayerIndex(
+  players: readonly TactaPlayer[],
+  decks: Record<string, DeckCard[]>,
+): { index: number; minValue: number; sumValue: number } {
+  let bestIdx = 0;
+  let bestMin = Infinity;
+  let bestSum = Infinity;
+
+  for (let i = 0; i < players.length; i++) {
+    const outer = getPlayableOuterCards(decks[players[i].id] ?? []);
+    if (outer.length === 0) continue;
+    const values = outer.map((c) => getCardTemplate(c.templateId).value);
+    const minVal = Math.min(...values);
+    const sumVal = values.reduce((a, b) => a + b, 0);
+
+    if (minVal < bestMin || (minVal === bestMin && sumVal < bestSum)) {
+      bestIdx = i;
+      bestMin = minVal;
+      bestSum = sumVal;
+    }
+  }
+
+  return {
+    index: bestIdx,
+    minValue: bestMin === Infinity ? 0 : bestMin,
+    sumValue: bestSum === Infinity ? 0 : bestSum,
+  };
 }
 
 function pickNextAvailableColor(players: readonly TactaPlayer[]): PlayerColor | null {
@@ -59,6 +114,8 @@ export function createWaitingTactaState(
     roomCode,
     phase: 'waiting',
     showLiveScore,
+    playStyle: 'standard',
+    suitCount: 3,
     players: [
       {
         id: hostId,
@@ -72,10 +129,11 @@ export function createWaitingTactaState(
     decks: {},
     boardCards: [],
     currentTurnIndex: 0,
-    consecutivePasses: 0,
     turnNumber: 1,
     lastPlacedCardId: null,
+    firstFinisherId: null,
     winnerIds: [],
+    wonByTieBreaker: false,
     logs: [`Room ${roomCode} dibuat.`],
     lastActionSeq: 0,
     lastActionType: null,
@@ -90,6 +148,28 @@ export function setShowLiveScore(
   return {
     ...state,
     showLiveScore,
+  };
+}
+
+export function setPlayStyle(
+  state: TactaHostState,
+  playStyle: TactaPlayStyle,
+): TactaHostState {
+  if (state.phase !== 'waiting') return state;
+  return {
+    ...state,
+    playStyle,
+  };
+}
+
+export function setSuitCount(
+  state: TactaHostState,
+  suitCount: TactaSuitCount,
+): TactaHostState {
+  if (state.phase !== 'waiting') return state;
+  return {
+    ...state,
+    suitCount,
   };
 }
 
@@ -193,9 +273,11 @@ export function startTactaGame(state: TactaHostState): { state: TactaHostState; 
     };
   }
 
+  const suitCount: TactaSuitCount = state.suitCount ?? 3;
+  const playStyle: TactaPlayStyle = state.playStyle ?? 'standard';
   const decks: Record<string, DeckCard[]> = {};
   for (const player of state.players) {
-    decks[player.id] = createPlayerDeck(player.id);
+    decks[player.id] = createPlayerDeck(player.id, suitCount);
   }
 
   const starterCard: BoardCard = {
@@ -210,21 +292,28 @@ export function startTactaGame(state: TactaHostState): { state: TactaHostState; 
     zIndex: 0,
   };
 
+  const first = determineFirstPlayerIndex(state.players, decks);
+  const firstPlayer = state.players[first.index];
+  const startLog =
+    playStyle === 'free_play'
+      ? `Mode Bebas dimulai (${suitCount * 6} kartu/pemain)! Siap-siap adu cepat.`
+      : `Permainan dimulai! ${firstPlayer.name} jalan duluan (kartu terluar nilai ${first.minValue}).`;
+
   return {
     state: {
       ...state,
       phase: 'playing',
+      suitCount,
+      playStyle,
       decks,
       boardCards: [starterCard],
-      currentTurnIndex: 0,
-      consecutivePasses: 0,
+      currentTurnIndex: first.index,
       turnNumber: 1,
       lastPlacedCardId: starterCard.id,
+      firstFinisherId: null,
       winnerIds: [],
-      logs: appendLog(
-        state.logs,
-        `Permainan dimulai! Giliran ${state.players[0].name}.`,
-      ),
+      wonByTieBreaker: false,
+      logs: appendLog(state.logs, startLog),
       lastActionSeq: state.lastActionSeq + 1,
       lastActionType: null,
     },
@@ -234,25 +323,37 @@ export function startTactaGame(state: TactaHostState): { state: TactaHostState; 
 export function hasAnyLegalMoveForCard(
   card: DeckCard | null,
   boardCards: readonly BoardCard[],
+  options: PlacementValidationOptions = {},
 ): boolean {
   if (!card) return false;
   const playedTemplate = getCardTemplate(card.templateId);
   for (const boardCard of boardCards) {
+    if (options.forbidOwnerId && boardCard.ownerId === options.forbidOwnerId) {
+      continue;
+    }
     const boardTemplate = getCardTemplate(boardCard.templateId);
     for (const shape of boardTemplate.shapes) {
-      const candidates = computeSnapCandidates(playedTemplate, boardCard, shape.id, boardCards);
+      const candidates = computeSnapCandidates(
+        playedTemplate,
+        boardCard,
+        shape.id,
+        boardCards,
+        options,
+      );
       if (candidates.length > 0) return true;
     }
   }
   return false;
 }
 
-export function hasAnyLegalMove(
-  hand: readonly DeckCard[] | undefined,
+export function hasAnyLegalMoveForOuterCards(
+  deck: readonly DeckCard[] | undefined,
   boardCards: readonly BoardCard[],
+  options: PlacementValidationOptions = {},
 ): boolean {
-  if (!hand || hand.length === 0) return false;
-  return hand.some((card) => hasAnyLegalMoveForCard(card, boardCards));
+  const outer = getPlayableOuterCards(deck ?? []);
+  if (outer.length === 0) return false;
+  return outer.some((card) => hasAnyLegalMoveForCard(card, boardCards, options));
 }
 
 function findNextActivePlayerIndex(
@@ -280,19 +381,101 @@ function finalizeGame(state: TactaHostState, reasonLog: string): TactaHostState 
     const s = scores[id].score;
     if (s > bestScore) bestScore = s;
   }
-  const winnerIds = playerIds.filter((id) => scores[id].score === bestScore);
+
+  const topIds = playerIds.filter((id) => scores[id].score === bestScore);
+  let winnerIds = topIds;
+  let wonByTieBreaker = false;
+
+  if (
+    topIds.length > 1 &&
+    state.firstFinisherId &&
+    topIds.includes(state.firstFinisherId)
+  ) {
+    winnerIds = [state.firstFinisherId];
+    wonByTieBreaker = true;
+  }
+
   const winnerNames = winnerIds
     .map((id) => state.players.find((p) => p.id === id)?.name ?? id)
     .join(', ');
+  const tieNote = wonByTieBreaker ? ' (unggul tie-breaker habis kartu duluan)' : '';
 
   return {
     ...state,
     phase: 'finished',
     winnerIds,
+    wonByTieBreaker,
     logs: appendLog(
       state.logs,
-      `${reasonLog} Pemenang: ${winnerNames} (${bestScore} titik).`,
+      `${reasonLog} Pemenang: ${winnerNames} (${bestScore} titik)${tieNote}.`,
     ),
+  };
+}
+
+function validateTurnAndOuterCard(
+  state: TactaHostState,
+  playerId: string,
+  cardId: string,
+): { player: TactaPlayer; deck: DeckCard[]; card: DeckCard; error?: string } | { error: string } {
+  if (state.phase !== 'playing') {
+    return { error: 'Permainan belum aktif.' };
+  }
+
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) {
+    return { error: 'Pemain tidak ditemukan di room.' };
+  }
+
+  if (state.playStyle !== 'free_play') {
+    const activePlayer = state.players[state.currentTurnIndex];
+    if (!activePlayer || activePlayer.id !== playerId) {
+      return { error: 'Bukan giliran Anda.' };
+    }
+  }
+
+  const deck = state.decks[playerId] ?? [];
+  if (deck.length === 0) {
+    return { error: 'Seluruh kartu Anda sudah habis.' };
+  }
+
+  const outerCards = getPlayableOuterCards(deck);
+  const chosenCard = outerCards.find((c) => c.id === cardId) ?? null;
+  if (!chosenCard) {
+    return {
+      error: 'Hanya kartu terluar (Atas atau Bawah tumpukan) yang boleh dimainkan.',
+    };
+  }
+
+  return { player, deck, card: chosenCard };
+}
+
+function finishAfterPlacement(
+  baseState: TactaHostState,
+  placedPlayerId: string,
+  remainingCount: number,
+  placedTurnIndex: number,
+): TactaHostState {
+  if (baseState.playStyle === 'free_play' && remainingCount === 0) {
+    const finisher = baseState.players.find((p) => p.id === placedPlayerId);
+    return finalizeGame(
+      baseState,
+      `${finisher?.name ?? 'Pemain'} menghabiskan seluruh kartunya!`,
+    );
+  }
+
+  const nextPlayerIndex = findNextActivePlayerIndex(
+    baseState.players,
+    baseState.decks,
+    placedTurnIndex,
+  );
+  if (nextPlayerIndex === null) {
+    return finalizeGame(baseState, 'Semua pemain telah menghabiskan kartunya.');
+  }
+
+  return {
+    ...baseState,
+    currentTurnIndex: nextPlayerIndex,
+    turnNumber: baseState.turnNumber + 1,
   };
 }
 
@@ -301,26 +484,26 @@ export function applyPlaceCard(
   playerId: string,
   action: PlaceCardAction,
 ): { state: TactaHostState; error?: string } {
-  if (state.phase !== 'playing') {
-    return { state, error: 'Permainan belum aktif.' };
+  const checked = validateTurnAndOuterCard(state, playerId, action.cardId);
+  if ('error' in checked && checked.error) {
+    return { state, error: checked.error };
   }
-
-  const activePlayer = state.players[state.currentTurnIndex];
-  if (!activePlayer || activePlayer.id !== playerId) {
-    return { state, error: 'Bukan giliran Anda.' };
-  }
-
-  const deck = state.decks[playerId] ?? [];
-  const chosenCard = deck.find((c) => c.id === action.cardId) ?? null;
-
-  if (!chosenCard) {
-    return { state, error: 'Kartu tidak tersedia di tangan Anda.' };
-  }
-  const nextDeck = deck.filter((c) => c.id !== chosenCard.id);
+  const { player: activePlayer, deck, card: chosenCard } = checked as {
+    player: TactaPlayer;
+    deck: DeckCard[];
+    card: DeckCard;
+  };
 
   const targetBoardCard = state.boardCards.find((c) => c.id === action.targetCardId);
   if (!targetBoardCard) {
     return { state, error: 'Kartu target di papan tidak ditemukan.' };
+  }
+
+  const snapOptions: PlacementValidationOptions =
+    state.playStyle === 'free_play' ? { forbidOwnerId: playerId } : {};
+
+  if (snapOptions.forbidOwnerId && targetBoardCard.ownerId === snapOptions.forbidOwnerId) {
+    return { state, error: 'Mode Bebas melarang menutup kartu warna sendiri.' };
   }
 
   const targetTemplate = getCardTemplate(targetBoardCard.templateId);
@@ -339,6 +522,7 @@ export function applyPlaceCard(
     targetBoardCard,
     action.targetShapeId,
     state.boardCards,
+    snapOptions,
   );
 
   if (candidates.length === 0) {
@@ -350,6 +534,7 @@ export function applyPlaceCard(
     return { state, error: 'Indeks opsi rotasi/flip tidak valid.' };
   }
 
+  const nextDeck = deck.filter((c) => c.id !== chosenCard.id);
   const maxZ = state.boardCards.reduce((max, c) => (c.zIndex > max ? c.zIndex : max), 0);
   const placedCard: BoardCard = {
     id: chosenCard.id,
@@ -367,96 +552,111 @@ export function applyPlaceCard(
     ...state.decks,
     [playerId]: nextDeck,
   };
-  const nextBoard = [...state.boardCards, placedCard];
-  const nextSeq = state.lastActionSeq + 1;
+  const firstFinisherId =
+    state.firstFinisherId ?? (nextDeck.length === 0 ? playerId : null);
 
   const baseState: TactaHostState = {
     ...state,
     decks: nextDecks,
-    boardCards: nextBoard,
-    consecutivePasses: 0,
+    boardCards: [...state.boardCards, placedCard],
     lastPlacedCardId: placedCard.id,
-    lastActionSeq: nextSeq,
+    firstFinisherId,
+    lastActionSeq: state.lastActionSeq + 1,
     lastActionType: 'place',
     logs: appendLog(
       state.logs,
-      `${activePlayer.name} memasang ${playedTemplate.name} (+${playedTemplate.dots.length} titik).`,
+      `${activePlayer.name} memasang ${playedTemplate.name} (+${playedTemplate.value} titik).`,
     ),
   };
 
-  const nextPlayerIndex = findNextActivePlayerIndex(
-    baseState.players,
-    nextDecks,
-    state.currentTurnIndex,
-  );
-  if (nextPlayerIndex === null) {
-    return {
-      state: finalizeGame(baseState, 'Semua kartu telah dimainkan.'),
-    };
-  }
-
+  const playerIndex = state.players.findIndex((p) => p.id === playerId);
   return {
-    state: {
-      ...baseState,
-      currentTurnIndex: nextPlayerIndex,
-      turnNumber: state.turnNumber + 1,
-    },
+    state: finishAfterPlacement(baseState, playerId, nextDeck.length, playerIndex),
   };
 }
 
-export function applyPassTurn(
+/**
+ * Penempatan "Area Kosong" ketika kedua kartu terluar tidak memiliki langkah snap legal:
+ * kartu diletakkan di ruang kosong dalam batas meja tanpa menyentuh kartu lain.
+ */
+export function applyPlaceFreeArea(
   state: TactaHostState,
   playerId: string,
+  action: PlaceFreeAreaAction,
 ): { state: TactaHostState; error?: string } {
-  if (state.phase !== 'playing') {
-    return { state, error: 'Permainan belum aktif.' };
+  const checked = validateTurnAndOuterCard(state, playerId, action.cardId);
+  if ('error' in checked && checked.error) {
+    return { state, error: checked.error };
+  }
+  const { player: activePlayer, deck, card: chosenCard } = checked as {
+    player: TactaPlayer;
+    deck: DeckCard[];
+    card: DeckCard;
+  };
+
+  const snapOptions: PlacementValidationOptions =
+    state.playStyle === 'free_play' ? { forbidOwnerId: playerId } : {};
+
+  if (hasAnyLegalMoveForOuterCards(deck, state.boardCards, snapOptions)) {
+    return {
+      state,
+      error: 'Masih ada langkah snap legal; mode Area Kosong hanya aktif saat buntu.',
+    };
   }
 
-  const activePlayer = state.players[state.currentTurnIndex];
-  if (!activePlayer || activePlayer.id !== playerId) {
-    return { state, error: 'Bukan giliran Anda.' };
+  const normRot = normalizeAngleDeg(Math.round(action.rotationDeg / 45) * 45);
+  const freeCheck = validateFreeAreaPlacement(
+    {
+      x: action.x,
+      y: action.y,
+      rotationDeg: normRot,
+      flipped: action.flipped,
+    },
+    state.boardCards,
+  );
+  if (!freeCheck.valid) {
+    return { state, error: freeCheck.reason ?? 'Posisi area kosong tidak valid.' };
   }
 
-  if (hasAnyLegalMove(state.decks[playerId], state.boardCards)) {
-    return { state, error: 'Masih ada langkah legal yang bisa dimainkan.' };
-  }
+  const playedTemplate = getCardTemplate(chosenCard.templateId);
+  const nextDeck = deck.filter((c) => c.id !== chosenCard.id);
+  const maxZ = state.boardCards.reduce((max, c) => (c.zIndex > max ? c.zIndex : max), 0);
+  const placedCard: BoardCard = {
+    id: chosenCard.id,
+    templateId: chosenCard.templateId,
+    ownerId: activePlayer.id,
+    color: activePlayer.color,
+    x: Math.round(action.x * 100) / 100,
+    y: Math.round(action.y * 100) / 100,
+    rotationDeg: normRot,
+    flipped: action.flipped,
+    zIndex: maxZ + 1,
+  };
 
-  const nextPasses = state.consecutivePasses + 1;
-  const remainingPlayers = state.players.filter(
-    (p) => (state.decks[p.id]?.length ?? 0) > 0,
-  ).length;
+  const nextDecks = {
+    ...state.decks,
+    [playerId]: nextDeck,
+  };
+  const firstFinisherId =
+    state.firstFinisherId ?? (nextDeck.length === 0 ? playerId : null);
 
   const baseState: TactaHostState = {
     ...state,
-    consecutivePasses: nextPasses,
+    decks: nextDecks,
+    boardCards: [...state.boardCards, placedCard],
+    lastPlacedCardId: placedCard.id,
+    firstFinisherId,
     lastActionSeq: state.lastActionSeq + 1,
-    lastActionType: 'pass',
-    logs: appendLog(state.logs, `${activePlayer.name} melewati giliran.`),
+    lastActionType: 'place_free',
+    logs: appendLog(
+      state.logs,
+      `${activePlayer.name} menaruh ${playedTemplate.name} di area kosong (+${playedTemplate.value} titik).`,
+    ),
   };
 
-  if (nextPasses >= remainingPlayers) {
-    return {
-      state: finalizeGame(baseState, 'Semua pemain melewati giliran.'),
-    };
-  }
-
-  const nextPlayerIndex = findNextActivePlayerIndex(
-    baseState.players,
-    baseState.decks,
-    state.currentTurnIndex,
-  );
-  if (nextPlayerIndex === null) {
-    return {
-      state: finalizeGame(baseState, 'Permainan selesai.'),
-    };
-  }
-
+  const playerIndex = state.players.findIndex((p) => p.id === playerId);
   return {
-    state: {
-      ...baseState,
-      currentTurnIndex: nextPlayerIndex,
-      turnNumber: state.turnNumber + 1,
-    },
+    state: finishAfterPlacement(baseState, playerId, nextDeck.length, playerIndex),
   };
 }
 
@@ -477,49 +677,66 @@ export function sanitizeTactaState(
     score: scores ? (scores[p.id]?.score ?? 0) : null,
   }));
 
-  const myHand = [...(state.decks[viewerId] ?? [])];
-  const isViewerTurn =
+  const viewerDeck = state.decks[viewerId] ?? [];
+  const myHand = getPlayableOuterCards(viewerDeck);
+  const playStyle = state.playStyle ?? 'standard';
+  const canAct =
     state.phase === 'playing' &&
-    state.players[state.currentTurnIndex]?.id === viewerId;
+    viewerDeck.length > 0 &&
+    (playStyle === 'free_play' ||
+      state.players[state.currentTurnIndex]?.id === viewerId);
 
-  const canPass =
-    isViewerTurn && !hasAnyLegalMove(myHand, state.boardCards);
+  const snapOptions: PlacementValidationOptions =
+    playStyle === 'free_play' ? { forbidOwnerId: viewerId } : {};
+
+  const mustPlaceFreeArea =
+    canAct && !hasAnyLegalMoveForOuterCards(viewerDeck, state.boardCards, snapOptions);
 
   return {
     roomCode: state.roomCode,
     phase: state.phase,
     showLiveScore: state.showLiveScore,
+    playStyle,
+    suitCount: state.suitCount ?? 3,
     players: publicPlayers,
     boardCards: state.boardCards,
     currentTurnIndex: state.currentTurnIndex,
-    consecutivePasses: state.consecutivePasses,
     turnNumber: state.turnNumber,
     lastPlacedCardId: state.lastPlacedCardId,
+    firstFinisherId: state.firstFinisherId ?? null,
     winnerIds: state.winnerIds,
+    wonByTieBreaker: state.wonByTieBreaker ?? false,
     logs: state.logs,
     lastActionSeq: state.lastActionSeq,
     lastActionType: state.lastActionType,
     myHand,
-    myDeckCount: myHand.length,
+    myDeckCount: viewerDeck.length,
     scores,
     visibleDots,
-    canPass,
+    mustPlaceFreeArea,
   };
 }
 
 export type BotMoveDecision =
   | { type: 'PLACE_CARD'; action: PlaceCardAction }
-  | { type: 'PASS_TURN' };
+  | { type: 'PLACE_FREE_AREA'; action: PlaceFreeAreaAction };
 
 /**
- * AI Bot sederhana: mencari kandidat snap legal yang memaksimalkan selisih titik terlihatnya
- * dibanding skor tertinggi lawan saat itu.
+ * AI Bot Tacta: hanya mengevaluasi 2 kartu terluar (Atas & Bawah).
+ * Memaksimalkan selisih titik terlihat vs skor lawan tertinggi; bila buntu, memilih area kosong.
  */
 export function chooseBotMove(state: TactaHostState, botId: string): BotMoveDecision {
   const deck = state.decks[botId] ?? [];
-  if (deck.length === 0) {
-    return { type: 'PASS_TURN' };
+  const outer = getPlayableOuterCards(deck);
+  if (outer.length === 0) {
+    return {
+      type: 'PLACE_FREE_AREA',
+      action: { cardId: '', x: 0, y: 0, rotationDeg: 0, flipped: false },
+    };
   }
+
+  const snapOptions: PlacementValidationOptions =
+    state.playStyle === 'free_play' ? { forbidOwnerId: botId } : {};
 
   const currentVisibleDots = computeVisibleDots(state.boardCards);
   const baseScores: Record<string, number> = {};
@@ -530,81 +747,88 @@ export function chooseBotMove(state: TactaHostState, botId: string): BotMoveDeci
     baseScores[dot.ownerId] = (baseScores[dot.ownerId] ?? 0) + 1;
   }
 
-  // Sampel hingga 6 kartu tersebar merata agar evaluasi bot tetap cepat
-  const sampleIndices = new Set<number>();
-  if (deck.length <= 6) {
-    for (let i = 0; i < deck.length; i++) sampleIndices.add(i);
-  } else {
-    for (let k = 0; k < 6; k++) {
-      sampleIndices.add(Math.floor((k * (deck.length - 1)) / 5));
-    }
-  }
-  const primaryCards = deck.filter((_, idx) => sampleIndices.has(idx));
-  const fallbackCards = deck.filter((_, idx) => !sampleIndices.has(idx));
+  let bestScore = -Infinity;
+  let bestAction: PlaceCardAction | null = null;
 
-  const evaluateCards = (cards: readonly DeckCard[]): PlaceCardAction | null => {
-    let bestScore = -Infinity;
-    let bestAction: PlaceCardAction | null = null;
+  for (const card of outer) {
+    const playedTemplate = getCardTemplate(card.templateId);
+    const botGain = playedTemplate.value;
 
-    for (const card of cards) {
-      const playedTemplate = getCardTemplate(card.templateId);
-      const botGain = playedTemplate.dots.length;
+    for (const boardCard of state.boardCards) {
+      if (snapOptions.forbidOwnerId && boardCard.ownerId === snapOptions.forbidOwnerId) {
+        continue;
+      }
+      const boardTemplate = getCardTemplate(boardCard.templateId);
+      for (const shape of boardTemplate.shapes) {
+        const candidates: SnapCandidate[] = computeSnapCandidates(
+          playedTemplate,
+          boardCard,
+          shape.id,
+          state.boardCards,
+          snapOptions,
+        );
+        for (let idx = 0; idx < candidates.length; idx++) {
+          const candidate = candidates[idx];
+          const projected: Record<string, number> = { ...baseScores };
+          projected[botId] = (projected[botId] ?? 0) + botGain;
 
-      for (const boardCard of state.boardCards) {
-        const boardTemplate = getCardTemplate(boardCard.templateId);
-        for (const shape of boardTemplate.shapes) {
-          const candidates: SnapCandidate[] = computeSnapCandidates(
-            playedTemplate,
-            boardCard,
-            shape.id,
-            state.boardCards,
-          );
-          for (let idx = 0; idx < candidates.length; idx++) {
-            const candidate = candidates[idx];
-            const projected: Record<string, number> = { ...baseScores };
-            projected[botId] = (projected[botId] ?? 0) + botGain;
-
-            for (const dot of currentVisibleDots) {
-              if (isPointInCardOBB({ x: dot.x, y: dot.y }, candidate, 0.01)) {
-                projected[dot.ownerId] = Math.max(0, (projected[dot.ownerId] ?? 0) - 1);
-              }
+          for (const dot of currentVisibleDots) {
+            if (isPointInCardOBB({ x: dot.x, y: dot.y }, candidate, 0.01)) {
+              projected[dot.ownerId] = Math.max(0, (projected[dot.ownerId] ?? 0) - 1);
             }
+          }
 
-            const myProjected = projected[botId] ?? 0;
-            let maxOpponent = 0;
-            let sumOpponent = 0;
-            for (const p of state.players) {
-              if (p.id === botId) continue;
-              const s = projected[p.id] ?? 0;
-              if (s > maxOpponent) maxOpponent = s;
-              sumOpponent += s;
-            }
+          const myProjected = projected[botId] ?? 0;
+          let maxOpponent = 0;
+          let sumOpponent = 0;
+          for (const p of state.players) {
+            if (p.id === botId) continue;
+            const s = projected[p.id] ?? 0;
+            if (s > maxOpponent) maxOpponent = s;
+            sumOpponent += s;
+          }
 
-            const heuristic =
-              (myProjected - maxOpponent) * 10 +
-              (myProjected - sumOpponent) +
-              Math.random() * 0.25;
+          const heuristic =
+            (myProjected - maxOpponent) * 10 +
+            (myProjected - sumOpponent) +
+            Math.random() * 0.25;
 
-            if (heuristic > bestScore) {
-              bestScore = heuristic;
-              bestAction = {
-                cardId: card.id,
-                targetCardId: boardCard.id,
-                targetShapeId: shape.id,
-                candidateIndex: idx,
-              };
-            }
+          if (heuristic > bestScore) {
+            bestScore = heuristic;
+            bestAction = {
+              cardId: card.id,
+              targetCardId: boardCard.id,
+              targetShapeId: shape.id,
+              candidateIndex: idx,
+            };
           }
         }
       }
     }
-
-    return bestAction;
-  };
-
-  const bestAction = evaluateCards(primaryCards) ?? evaluateCards(fallbackCards);
-  if (!bestAction) {
-    return { type: 'PASS_TURN' };
   }
-  return { type: 'PLACE_CARD', action: bestAction };
+
+  if (bestAction) {
+    return { type: 'PLACE_CARD', action: bestAction };
+  }
+
+  // Buntu: pilih kartu terluar dengan nilai tertinggi untuk ditaruh di area kosong
+  const sortedOuter = [...outer].sort(
+    (a, b) => getCardTemplate(b.templateId).value - getCardTemplate(a.templateId).value,
+  );
+  const freePos = findFreeAreaPosition(state.boardCards) ?? {
+    x: 0,
+    y: 0,
+    rotationDeg: 0,
+    flipped: false,
+  };
+  return {
+    type: 'PLACE_FREE_AREA',
+    action: {
+      cardId: sortedOuter[0].id,
+      x: freePos.x,
+      y: freePos.y,
+      rotationDeg: freePos.rotationDeg,
+      flipped: freePos.flipped,
+    },
+  };
 }

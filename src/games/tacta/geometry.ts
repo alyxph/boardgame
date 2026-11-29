@@ -8,13 +8,34 @@ import type {
   PlayerScoreEntry,
   Point2D,
   SnapCandidate,
+  TableBounds,
   VisibleDotInfo,
 } from './types';
 
 export const ALLOWED_ROTATIONS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
+export const OVERLAP_EPSILON = 1;
+export const OUTLINE_AREA_TOLERANCE = 2.5;
+export const TABLE_BOUNDS: TableBounds = {
+  minX: -600,
+  maxX: 600,
+  minY: -440,
+  maxY: 440,
+};
+
 const HALF_W = CARD_WIDTH / 2;
 const HALF_H = CARD_HEIGHT / 2;
+
+export interface PlacementValidationOptions {
+  forbidOwnerId?: string;
+  tableBounds?: TableBounds;
+}
+
+export interface PlacementValidationResult {
+  valid: boolean;
+  reason?: string;
+  matchedPlayedShapeId?: string;
+}
 
 export function normalizeAngleDeg(deg: number): number {
   const mod = deg % 360;
@@ -48,7 +69,6 @@ export function worldToLocal(point: Point2D, transform: CardTransform): Point2D 
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
 
-  // Rotasi balik (-rad)
   const rx = dx * cos + dy * sin + HALF_W;
   const ry = -dx * sin + dy * cos + HALF_H;
 
@@ -85,9 +105,25 @@ export function isPointInCardOBB(
   );
 }
 
+export function isCardWithinTableBounds(
+  transform: CardTransform,
+  bounds: TableBounds = TABLE_BOUNDS,
+  epsilon = 0.5,
+): boolean {
+  const corners = getCardCorners(transform);
+  return corners.every(
+    (c) =>
+      c.x >= bounds.minX - epsilon &&
+      c.x <= bounds.maxX + epsilon &&
+      c.y >= bounds.minY - epsilon &&
+      c.y <= bounds.maxY + epsilon,
+  );
+}
+
 /**
  * Separating Axis Theorem (SAT) untuk dua poligon konveks 2D.
- * Mengembalikan true bila kedua poligon saling beririsan dengan penetrasi > epsilon.
+ * Mengembalikan true bila kedua poligon beririsan melebihi ambang `epsilon`.
+ * (epsilon = 1 mengizinkan sentuhan tepi <= 1px; epsilon = -2 menuntut jarak minimal 2px.)
  */
 export function polygonsOverlapSAT(
   polyA: readonly Point2D[],
@@ -106,7 +142,6 @@ export function polygonsOverlapSAT(
       const len = Math.hypot(edgeX, edgeY);
       if (len < 1e-9) continue;
 
-      // Sumbu normal satuan
       const nx = -edgeY / len;
       const ny = edgeX / len;
 
@@ -135,8 +170,93 @@ export function polygonsOverlapSAT(
   return true;
 }
 
-export function cardsOverlapSAT(a: CardTransform, b: CardTransform): boolean {
-  return polygonsOverlapSAT(getCardCorners(a), getCardCorners(b));
+export function cardsOverlapSAT(
+  a: CardTransform,
+  b: CardTransform,
+  epsilon = OVERLAP_EPSILON,
+): boolean {
+  return polygonsOverlapSAT(getCardCorners(a), getCardCorners(b), epsilon);
+}
+
+export function signedPolygonArea(poly: readonly Point2D[]): number {
+  if (poly.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return sum / 2;
+}
+
+export function polygonArea(poly: readonly Point2D[]): number {
+  return Math.abs(signedPolygonArea(poly));
+}
+
+function ensureCCW(poly: readonly Point2D[]): Point2D[] {
+  const arr = poly.map((p) => ({ x: p.x, y: p.y }));
+  if (signedPolygonArea(arr) < 0) arr.reverse();
+  return arr;
+}
+
+function crossEdgePoint(edgeA: Point2D, edgeB: Point2D, p: Point2D): number {
+  return (edgeB.x - edgeA.x) * (p.y - edgeA.y) - (edgeB.y - edgeA.y) * (p.x - edgeA.x);
+}
+
+function intersectSegmentWithLine(
+  s: Point2D,
+  e: Point2D,
+  clipA: Point2D,
+  clipB: Point2D,
+): Point2D {
+  const valS = crossEdgePoint(clipA, clipB, s);
+  const valE = crossEdgePoint(clipA, clipB, e);
+  const denom = valS - valE;
+  if (Math.abs(denom) < 1e-12) {
+    return { x: (s.x + e.x) / 2, y: (s.y + e.y) / 2 };
+  }
+  const t = valS / denom;
+  return {
+    x: s.x + t * (e.x - s.x),
+    y: s.y + t * (e.y - s.y),
+  };
+}
+
+/**
+ * Sutherland–Hodgman clipping untuk menghitung poligon irisan antara dua poligon konveks.
+ */
+export function clipConvexPolygons(
+  subject: readonly Point2D[],
+  clip: readonly Point2D[],
+): Point2D[] {
+  if (subject.length < 3 || clip.length < 3) return [];
+  let output = ensureCCW(subject);
+  const clipper = ensureCCW(clip);
+
+  for (let i = 0; i < clipper.length; i++) {
+    const clipA = clipper[i];
+    const clipB = clipper[(i + 1) % clipper.length];
+    const input = output;
+    output = [];
+    if (input.length === 0) break;
+
+    let s = input[input.length - 1];
+    for (const e of input) {
+      const eInside = crossEdgePoint(clipA, clipB, e) >= -1e-7;
+      const sInside = crossEdgePoint(clipA, clipB, s) >= -1e-7;
+      if (eInside) {
+        if (!sInside) {
+          output.push(intersectSegmentWithLine(s, e, clipA, clipB));
+        }
+        output.push(e);
+      } else if (sInside) {
+        output.push(intersectSegmentWithLine(s, e, clipA, clipB));
+      }
+      s = e;
+    }
+  }
+
+  return output;
 }
 
 /**
@@ -158,54 +278,8 @@ function getPolygonCentroid(vertices: readonly Point2D[]): Point2D {
 }
 
 /**
- * Menghasilkan titik-titik sampel di dalam bentuk untuk memeriksa apakah bentuk masih terlihat
- * (tidak tertutup penuh oleh kartu lain di zIndex yang lebih tinggi).
+ * Bentuk target hanya dianggap terlihat dan boleh dipilih jika belum tertutup oleh kartu lain di atasnya.
  */
-export function getShapeSamplePoints(shape: CardShape): Point2D[] {
-  const verts = shape.vertices;
-  const center = getPolygonCentroid(verts);
-  const samples: Point2D[] = [center];
-
-  if (verts.length === 3) {
-    for (let i = 0; i < 3; i++) {
-      const v = verts[i];
-      const next = verts[(i + 1) % 3];
-      samples.push({
-        x: center.x + (v.x - center.x) * 0.65,
-        y: center.y + (v.y - center.y) * 0.65,
-      });
-      const mid = { x: (v.x + next.x) / 2, y: (v.y + next.y) / 2 };
-      samples.push({
-        x: center.x + (mid.x - center.x) * 0.65,
-        y: center.y + (mid.y - center.y) * 0.65,
-      });
-    }
-    return samples;
-  }
-
-  // Untuk segiempat (persegi & persegi panjang)
-  const [p0, p1, p2, p3] = verts;
-  const factors = [0.22, 0.5, 0.78];
-  for (const u of factors) {
-    for (const v of factors) {
-      if (u === 0.5 && v === 0.5) continue;
-      samples.push({
-        x:
-          (1 - u) * (1 - v) * p0.x +
-          u * (1 - v) * p1.x +
-          u * v * p2.x +
-          (1 - u) * v * p3.x,
-        y:
-          (1 - u) * (1 - v) * p0.y +
-          u * (1 - v) * p1.y +
-          u * v * p2.y +
-          (1 - u) * v * p3.y,
-      });
-    }
-  }
-  return samples;
-}
-
 export function isShapeVisible(
   boardCard: BoardCard,
   shape: CardShape,
@@ -214,22 +288,20 @@ export function isShapeVisible(
   const aboveCards = boardCards.filter((c) => c.zIndex > boardCard.zIndex);
   if (aboveCards.length === 0) return true;
 
-  const worldSamples = getShapeSamplePoints(shape).map((pt) => localToWorld(pt, boardCard));
-  let uncoveredCount = 0;
-  for (const sample of worldSamples) {
-    const covered = aboveCards.some((above) => isPointInCardOBB(sample, above, 0.05));
-    if (!covered) {
-      uncoveredCount += 1;
-      if (uncoveredCount >= 2) return true;
+  const shapeVerts = getShapeWorldVertices(shape, boardCard);
+  for (const above of aboveCards) {
+    const overlapPoly = clipConvexPolygons(shapeVerts, getCardCorners(above));
+    if (polygonArea(overlapPoly) > OUTLINE_AREA_TOLERANCE) {
+      return false;
     }
   }
-  return false;
+  return true;
 }
 
 function verticesMatchSet(
   a: readonly Point2D[],
   b: readonly Point2D[],
-  tolerance = 0.05,
+  tolerance = 0.08,
 ): boolean {
   if (a.length !== b.length) return false;
   const used = new Array<boolean>(b.length).fill(false);
@@ -251,6 +323,93 @@ function verticesMatchSet(
 }
 
 /**
+ * Validasi penempatan kartu resmi Tacta:
+ * 1. Bentuk target ada dan masih terlihat.
+ * 2. Jika forbidOwnerId aktif (Mode Bebas), dilarang menutup kartu milik pemain sendiri.
+ * 3. Kartu baru sepenuhnya di dalam batas meja (TABLE_BOUNDS).
+ * 4. Tepat 1 bentuk kartu baru menutup 1 bentuk kartu target berukuran & jenis identik.
+ * 5. Continuous Outline: irisan antara kartu baru & kartu target HANYA terjadi pada area bentuk yang dicocokkan.
+ * 6. Tidak menimpa kartu lain mana pun di papan selain kartu target (batas toleransi sentuhan tepi <= 1px).
+ */
+export function validatePlacement(
+  playedTemplate: CardTemplate,
+  candidateTransform: CardTransform,
+  targetBoardCard: BoardCard,
+  targetShapeId: string,
+  boardCards: readonly BoardCard[],
+  options: PlacementValidationOptions = {},
+): PlacementValidationResult {
+  const targetTemplate = getCardTemplate(targetBoardCard.templateId);
+  const targetShape = targetTemplate.shapes.find((s) => s.id === targetShapeId);
+  if (!targetShape) {
+    return { valid: false, reason: 'Bentuk target tidak ditemukan.' };
+  }
+
+  if (options.forbidOwnerId && targetBoardCard.ownerId === options.forbidOwnerId) {
+    return {
+      valid: false,
+      reason: 'Mode Bebas melarang menutup kartu warna sendiri.',
+    };
+  }
+
+  if (!isShapeVisible(targetBoardCard, targetShape, boardCards)) {
+    return { valid: false, reason: 'Bentuk target sudah tertutup kartu lain.' };
+  }
+
+  const bounds = options.tableBounds ?? TABLE_BOUNDS;
+  if (!isCardWithinTableBounds(candidateTransform, bounds)) {
+    return { valid: false, reason: 'Kartu melewati batas area meja bermain.' };
+  }
+
+  const targetWorldVerts = getShapeWorldVertices(targetShape, targetBoardCard);
+  const matchedPlayedShape = playedTemplate.shapes.find((ps) => {
+    if (ps.kind !== targetShape.kind) return false;
+    const playedVerts = getShapeWorldVertices(ps, candidateTransform);
+    return verticesMatchSet(playedVerts, targetWorldVerts);
+  });
+
+  if (!matchedPlayedShape) {
+    return {
+      valid: false,
+      reason: 'Bentuk pada kartu baru tidak cocok tepat di atas bentuk target.',
+    };
+  }
+
+  // Aturan Continuous Outline: overlap dengan targetCard hanya boleh di area targetShape
+  const newCorners = getCardCorners(candidateTransform);
+  const targetCorners = getCardCorners(targetBoardCard);
+  const overlapWithTarget = clipConvexPolygons(newCorners, targetCorners);
+  const overlapArea = polygonArea(overlapWithTarget);
+  const shapeArea = polygonArea(targetWorldVerts);
+  const overlapInsideShape = polygonArea(
+    clipConvexPolygons(overlapWithTarget, targetWorldVerts),
+  );
+
+  if (
+    Math.abs(overlapArea - shapeArea) > OUTLINE_AREA_TOLERANCE ||
+    overlapArea - overlapInsideShape > OUTLINE_AREA_TOLERANCE
+  ) {
+    return {
+      valid: false,
+      reason: 'Penempatan mematahkan outline atau memotong badan kartu target.',
+    };
+  }
+
+  // Dilarang menimpa kartu lain selain kartu target
+  for (const existing of boardCards) {
+    if (existing.id === targetBoardCard.id) continue;
+    if (polygonsOverlapSAT(newCorners, getCardCorners(existing), OVERLAP_EPSILON)) {
+      return {
+        valid: false,
+        reason: 'Kartu baru menimpa atau bertabrakan dengan kartu lain di papan.',
+      };
+    }
+  }
+
+  return { valid: true, matchedPlayedShapeId: matchedPlayedShape.id };
+}
+
+/**
  * Menghitung seluruh kandidat penempatan snap-to-shape yang legal untuk `playedTemplate`
  * di atas `targetShapeId` milik `targetBoardCard`.
  */
@@ -259,10 +418,14 @@ export function computeSnapCandidates(
   targetBoardCard: BoardCard,
   targetShapeId: string,
   boardCards: readonly BoardCard[],
+  options: PlacementValidationOptions = {},
 ): SnapCandidate[] {
   const targetTemplate = getCardTemplate(targetBoardCard.templateId);
   const targetShape = targetTemplate.shapes.find((s) => s.id === targetShapeId);
   if (!targetShape) return [];
+  if (options.forbidOwnerId && targetBoardCard.ownerId === options.forbidOwnerId) {
+    return [];
+  }
   if (!isShapeVisible(targetBoardCard, targetShape, boardCards)) return [];
 
   const targetWorldVerts = getShapeWorldVertices(targetShape, targetBoardCard);
@@ -304,13 +467,15 @@ export function computeSnapCandidates(
           flipped,
         };
 
-        // Aturan legal: dilarang menutupi 100% luas kartu mana pun yang sudah ada di papan
-        const coversExistingFully = boardCards.some((existing) =>
-          doesCardFullyCoverCard(candidateTransform, existing),
+        const check = validatePlacement(
+          playedTemplate,
+          candidateTransform,
+          targetBoardCard,
+          targetShapeId,
+          boardCards,
+          options,
         );
-        if (coversExistingFully) {
-          continue;
-        }
+        if (!check.valid) continue;
 
         const dedupeKey = `${Math.round(candidateTransform.x * 100)}:${Math.round(candidateTransform.y * 100)}:${candidateTransform.rotationDeg}:${candidateTransform.flipped ? 1 : 0}`;
         if (seenKeys.has(dedupeKey)) continue;
@@ -334,6 +499,70 @@ export function computeSnapCandidates(
   return candidates;
 }
 
+/**
+ * Validasi penempatan mode "Taruh di Area Kosong" saat pemain tidak memiliki langkah snap legal:
+ * harus sepenuhnya di dalam batas meja dan tidak menyentuh atau menimpa kartu lain mana pun.
+ */
+export function validateFreeAreaPlacement(
+  candidateTransform: CardTransform,
+  boardCards: readonly BoardCard[],
+  bounds: TableBounds = TABLE_BOUNDS,
+): { valid: boolean; reason?: string } {
+  if (!isCardWithinTableBounds(candidateTransform, bounds)) {
+    return { valid: false, reason: 'Kartu harus berada di dalam batas area meja.' };
+  }
+
+  const newCorners = getCardCorners(candidateTransform);
+  for (const existing of boardCards) {
+    // epsilon = -2 menuntut celah minimal 2px agar kartu tidak menyentuh kartu lain
+    if (polygonsOverlapSAT(newCorners, getCardCorners(existing), -2)) {
+      return {
+        valid: false,
+        reason: 'Penempatan bebas tidak boleh menyentuh atau menimpa kartu lain.',
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Mencari koordinat area kosong legal secara deterministik di dalam batas meja (untuk Bot AI / bantuan).
+ */
+export function findFreeAreaPosition(
+  boardCards: readonly BoardCard[],
+  rotationDeg = 0,
+  flipped = false,
+  bounds: TableBounds = TABLE_BOUNDS,
+): CardTransform | null {
+  const step = 40;
+  const maxRings = Math.ceil(
+    Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) / step,
+  );
+
+  for (let ring = 1; ring <= maxRings; ring++) {
+    const r = ring * step;
+    for (let dx = -r; dx <= r; dx += step) {
+      for (const dy of [-r, r]) {
+        const candidate: CardTransform = { x: dx, y: dy, rotationDeg, flipped };
+        if (validateFreeAreaPlacement(candidate, boardCards, bounds).valid) {
+          return candidate;
+        }
+      }
+    }
+    for (let dy = -r + step; dy <= r - step; dy += step) {
+      for (const dx of [-r, r]) {
+        const candidate: CardTransform = { x: dx, y: dy, rotationDeg, flipped };
+        if (validateFreeAreaPlacement(candidate, boardCards, bounds).valid) {
+          return candidate;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 export interface IndexedSnapCandidate extends SnapCandidate {
   candidateIndex: number;
   targetCentroidX: number;
@@ -347,9 +576,13 @@ export interface IndexedSnapCandidate extends SnapCandidate {
 export function computeAllSnapCandidatesForCard(
   playedTemplate: CardTemplate,
   boardCards: readonly BoardCard[],
+  options: PlacementValidationOptions = {},
 ): IndexedSnapCandidate[] {
   const list: IndexedSnapCandidate[] = [];
   for (const boardCard of boardCards) {
+    if (options.forbidOwnerId && boardCard.ownerId === options.forbidOwnerId) {
+      continue;
+    }
     const boardTemplate = getCardTemplate(boardCard.templateId);
     for (const shape of boardTemplate.shapes) {
       const cands = computeSnapCandidates(
@@ -357,6 +590,7 @@ export function computeAllSnapCandidatesForCard(
         boardCard,
         shape.id,
         boardCards,
+        options,
       );
       if (cands.length === 0) continue;
       const verts = getShapeWorldVertices(shape, boardCard);
@@ -416,7 +650,7 @@ export function findBestSnapCandidate(
 
 /**
  * Mengembalikan seluruh titik poin yang masih terlihat (tidak tertutup oleh kartu mana pun
- * dengan zIndex yang lebih tinggi) beserta koordinat dunianya.
+ * dengan zIndex yang lebih tinggi) beserta koordinat dunianya menggunakan point-in-OBB.
  */
 export function computeVisibleDots(boardCards: readonly BoardCard[]): VisibleDotInfo[] {
   const sorted = [...boardCards].sort((a, b) => a.zIndex - b.zIndex);

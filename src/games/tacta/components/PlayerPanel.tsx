@@ -1,8 +1,9 @@
-import { TACTA_COLOR_META, type TactaPublicPlayer } from '../types';
+import { TACTA_COLOR_META, type TactaPlayStyle, type TactaPublicPlayer } from '../types';
 
 interface PlayerPanelProps {
   players: readonly TactaPublicPlayer[];
   currentTurnIndex: number;
+  playStyle?: TactaPlayStyle;
   myPlayerId: string;
   canInspectDots: boolean;
   highlightedPlayerId: string | null;
@@ -12,6 +13,7 @@ interface PlayerPanelProps {
 export function PlayerPanel({
   players,
   currentTurnIndex,
+  playStyle = 'standard',
   myPlayerId,
   canInspectDots,
   highlightedPlayerId,
@@ -23,8 +25,16 @@ export function PlayerPanel({
       className="shrink-0 bg-white border-b border-slate-200 px-3 py-2"
     >
       <div className="max-w-6xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
+        {playStyle === 'free_play' && (
+          <span className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-extrabold text-amber-900">
+            Mode Bebas
+          </span>
+        )}
         {players.map((player, idx) => {
-          const isTurn = idx === currentTurnIndex;
+          const isTurn =
+            playStyle === 'free_play'
+              ? player.remainingCards > 0
+              : idx === currentTurnIndex;
           const isMe = player.id === myPlayerId;
           const isHighlighted = highlightedPlayerId === player.id;
           const meta = TACTA_COLOR_META[player.color];

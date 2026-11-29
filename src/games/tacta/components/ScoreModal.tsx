@@ -9,6 +9,7 @@ interface ScoreModalProps {
   players: readonly TactaPublicPlayer[];
   scores: Record<string, PlayerScoreEntry>;
   winnerIds: readonly string[];
+  wonByTieBreaker?: boolean;
   role: 'host' | 'client' | null;
   highlightedPlayerId: string | null;
   onHighlightPlayer: (playerId: string | null) => void;
@@ -20,6 +21,7 @@ export function ScoreModal({
   players,
   scores,
   winnerIds,
+  wonByTieBreaker = false,
   role,
   highlightedPlayerId,
   onHighlightPlayer,
@@ -95,6 +97,11 @@ export function ScoreModal({
             <h2 className="text-xl font-extrabold text-[#183B56] mt-0.5">
               {titleText}
             </h2>
+            {wonByTieBreaker && (
+              <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 mt-1.5">
+                Menang lewat tie-breaker: pemain yang pertama kali menghabiskan kartunya saat skor seri.
+              </p>
+            )}
             <p className="text-xs text-slate-600 mt-1">
               Arahkan atau ketuk baris pemain untuk menyorot titik poin aktifnya di papan.
             </p>

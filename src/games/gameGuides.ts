@@ -105,22 +105,22 @@ export const gameGuides: Record<SelectedGame, GameGuide> = {
   },
   tacta: {
     name: 'Tacta',
-    objective: 'Kumpulkan titik poin putih terbanyak yang masih terlihat di akhir permainan saat seluruh kartu telah dimainkan.',
+    objective: 'Kumpulkan titik poin putih terbanyak yang masih terlihat di akhir permainan. Jika skor akhir seri, pemain yang lebih dulu menghabiskan kartunya menang.',
     sections: [
       {
         title: 'Cara mengambil giliran',
         ordered: true,
         items: [
-          { label: 'Pilih kartu mana saja dari tangan.', text: 'Seluruh sisa kartu di tangan ditampilkan terbuka. Saat kartu dipilih, bentuk di papan yang cocok akan menyala otomatis.' },
-          { label: 'Ketuk bentuk bercahaya atau seret langsung.', text: 'Ketuk bentuk yang menyala untuk melihat pratinjau lalu gunakan Opsi Lain (R) / Balik (F) dan tekan Pasang, atau langsung seret dan lepaskan kartu ke bentuk tersebut.' },
-          { label: 'Putar manual bila perlu.', text: 'Gunakan tombol Putar -45° / +45° (Q/R) dan Balik (F) kapan saja saat memilih atau menyeret kartu.' },
+          { label: 'Pilih kartu Atas atau Bawah.', text: 'Tumpukan kartu bersifat tertutup: Anda hanya boleh memilih kartu paling atas atau paling bawah. Pemilik nilai terluar terkecil jalan pertama.' },
+          { label: 'Tutup 1 bentuk tepi yang sama persis.', text: 'Bentuk target pada 1 kartu di papan harus terlihat dan berjenis serta berukuran sama. Badan kartu baru wajib menjulur keluar tanpa mematahkan outline kartu target maupun menimpa kartu lain.' },
+          { label: 'Taruh di Area Kosong saat buntu.', text: 'Jika tidak ada langkah snap legal untuk kartu Atas maupun Bawah, aktifkan mode Taruh di Area Kosong untuk menempatkan kartu di ruang kosong dalam batas meja tanpa menyentuh kartu lain.' },
         ],
       },
       {
-        title: 'Aturan penempatan & skor',
+        title: 'Aturan skor & mode tambahan',
         items: [
-          { label: 'Selalu di lapisan atas.', text: 'Kartu baru selalu diletakkan di atas kartu lama dengan menempelkan bentuk yang sama persis (persegi, persegi panjang, atau segitiga), kecuali dilarang menutupi 100% luas satu kartu lama.' },
-          { label: 'Titik poin terlihat.', text: 'Setiap titik poin putih bernilai +1 hanya jika tidak tertutup oleh kartu mana pun di atasnya. Jika tidak ada langkah legal, tekan Lewati.' },
+          { label: 'Titik poin di dalam bentuk tepi.', text: 'Setiap titik poin putih yang berada di dalam bentuk tepi bernilai +1 jika tidak tertutup oleh kartu lain di atasnya.' },
+          { label: 'Mode Cepat & Mode Bebas.', text: 'Di ruang tunggu Host dapat memilih panjang ronde (1–3 Suit / 6–18 kartu) atau Mode Bebas (real-time, dilarang menutup kartu sendiri, langsung berakhir saat 1 pemain habis kartu).' },
         ],
       },
     ],

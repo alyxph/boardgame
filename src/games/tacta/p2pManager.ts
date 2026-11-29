@@ -4,21 +4,28 @@ import type { ConnectionStatus } from '../../types/game';
 import {
   addTactaBot,
   addTactaPlayer,
-  applyPassTurn,
   applyPlaceCard,
+  applyPlaceFreeArea,
   chooseBotMove,
   createWaitingTactaState,
   removeTactaPlayer,
   sanitizeTactaState,
+  setPlayStyle,
   setShowLiveScore,
+  setSuitCount,
   startTactaGame,
 } from './gameEngine';
-import type {
-  PlaceCardAction,
-  TactaClientMessage,
-  TactaHostMessage,
-  TactaHostState,
-  TactaSanitizedState,
+import {
+  TACTA_PLAYER_COLORS,
+  type PlaceCardAction,
+  type PlaceFreeAreaAction,
+  type PlayerColor,
+  type TactaClientMessage,
+  type TactaHostMessage,
+  type TactaHostState,
+  type TactaPlayStyle,
+  type TactaSanitizedState,
+  type TactaSuitCount,
 } from './types';
 
 const TCT_PEER_PREFIX = 'tacta-p2p-';
@@ -115,7 +122,22 @@ export class TactaPeerHost {
   public resumeFromSavedState(hostPlayerId: string, savedState: TactaHostState): void {
     this.destroy(false);
     this.hostPlayerId = hostPlayerId;
-    this.state = savedState;
+    const normalizeColor = (c: string, idx: number): PlayerColor =>
+      (TACTA_PLAYER_COLORS as readonly string[]).includes(c)
+        ? (c as PlayerColor)
+        : TACTA_PLAYER_COLORS[idx % TACTA_PLAYER_COLORS.length];
+
+    this.state = {
+      ...savedState,
+      playStyle: savedState.playStyle ?? 'standard',
+      suitCount: savedState.suitCount ?? 3,
+      firstFinisherId: savedState.firstFinisherId ?? null,
+      wonByTieBreaker: savedState.wonByTieBreaker ?? false,
+      players: savedState.players.map((p, idx) => ({
+        ...p,
+        color: normalizeColor(p.color, idx),
+      })),
+    };
     this.isOfflineMode = savedState.roomCode === 'MODE-BOT';
 
     if (this.isOfflineMode) {
@@ -210,8 +232,8 @@ export class TactaPeerHost {
 
     if (msg.type === 'PLACE_CARD') {
       this.applyPlayerPlaceCard(entry.playerId, msg.action, connection);
-    } else if (msg.type === 'PASS_TURN') {
-      this.applyPlayerPassTurn(entry.playerId, connection);
+    } else if (msg.type === 'PLACE_FREE_AREA') {
+      this.applyPlayerPlaceFreeArea(entry.playerId, msg.action, connection);
     }
   }
 
@@ -246,6 +268,35 @@ export class TactaPeerHost {
     }
     if (!this.state || this.state.phase !== 'playing') return;
 
+    if (this.state.playStyle === 'free_play') {
+      const botWithCards = this.state.players.find(
+        (p) => p.isBot && (this.state?.decks[p.id]?.length ?? 0) > 0,
+      );
+      if (!botWithCards) return;
+
+      const botId = botWithCards.id;
+      this.botTimer = setTimeout(() => {
+        this.botTimer = null;
+        if (!this.state || this.state.phase !== 'playing') return;
+        const bot = this.state.players.find(
+          (p) => p.id === botId && p.isBot && (this.state?.decks[p.id]?.length ?? 0) > 0,
+        );
+        if (!bot) return;
+
+        const decision = chooseBotMove(this.state, bot.id);
+        const result =
+          decision.type === 'PLACE_CARD'
+            ? applyPlaceCard(this.state, bot.id, decision.action)
+            : applyPlaceFreeArea(this.state, bot.id, decision.action);
+
+        if (!result.error) {
+          this.state = result.state;
+          this.broadcastState();
+        }
+      }, 1150);
+      return;
+    }
+
     const activePlayer = this.state.players[this.state.currentTurnIndex];
     if (!activePlayer || !activePlayer.isBot) return;
 
@@ -259,7 +310,7 @@ export class TactaPeerHost {
       const result =
         decision.type === 'PLACE_CARD'
           ? applyPlaceCard(this.state, current.id, decision.action)
-          : applyPassTurn(this.state, current.id);
+          : applyPlaceFreeArea(this.state, current.id, decision.action);
 
       if (!result.error) {
         this.state = result.state;
@@ -291,6 +342,18 @@ export class TactaPeerHost {
     this.broadcastState();
   }
 
+  public setPlayStyle(playStyle: TactaPlayStyle): void {
+    if (!this.state || this.state.phase !== 'waiting') return;
+    this.state = setPlayStyle(this.state, playStyle);
+    this.broadcastState();
+  }
+
+  public setSuitCount(suitCount: TactaSuitCount): void {
+    if (!this.state || this.state.phase !== 'waiting') return;
+    this.state = setSuitCount(this.state, suitCount);
+    this.broadcastState();
+  }
+
   public startGame(): void {
     if (!this.state) return;
     const result = startTactaGame(this.state);
@@ -317,8 +380,8 @@ export class TactaPeerHost {
     this.applyPlayerPlaceCard(this.hostPlayerId, action);
   }
 
-  public passTurn(): void {
-    this.applyPlayerPassTurn(this.hostPlayerId);
+  public placeFreeArea(action: PlaceFreeAreaAction): void {
+    this.applyPlayerPlaceFreeArea(this.hostPlayerId, action);
   }
 
   private applyPlayerPlaceCard(
@@ -340,12 +403,13 @@ export class TactaPeerHost {
     this.broadcastState();
   }
 
-  private applyPlayerPassTurn(
+  private applyPlayerPlaceFreeArea(
     playerId: string,
+    action: PlaceFreeAreaAction,
     connection?: DataConnection,
   ): void {
     if (!this.state) return;
-    const result = applyPassTurn(this.state, playerId);
+    const result = applyPlaceFreeArea(this.state, playerId, action);
     if (result.error) {
       if (connection) {
         this.send(connection, { type: 'ACTION_ERROR', message: result.error });
@@ -474,8 +538,8 @@ export class TactaPeerClient {
     this.send({ type: 'PLACE_CARD', action });
   }
 
-  public passTurn(): void {
-    this.send({ type: 'PASS_TURN' });
+  public placeFreeArea(action: PlaceFreeAreaAction): void {
+    this.send({ type: 'PLACE_FREE_AREA', action });
   }
 
   private startHeartbeat(): void {

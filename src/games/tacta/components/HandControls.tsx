@@ -8,6 +8,7 @@ interface HandControlsProps {
   isPlaying: boolean;
   myColor: PlayerColor;
   hand: readonly DeckCard[];
+  deckCount: number;
   selectedCardId: string | null;
   draggingCardId: string | null;
   rotationDeg: number;
@@ -17,7 +18,7 @@ interface HandControlsProps {
   targetCandidateCount: number;
   targetCandidateIndex: number;
   hasFlippedAlternative: boolean;
-  canPass: boolean;
+  mustPlaceFreeArea: boolean;
   onSelectCard: (cardId: string) => void;
   onStartCardDrag: (
     card: DeckCard,
@@ -31,7 +32,6 @@ interface HandControlsProps {
   onToggleFlip: () => void;
   onConfirmPreview: () => void;
   onCancelPreview: () => void;
-  onPassTurn: () => void;
 }
 
 export function HandControls({
@@ -39,6 +39,7 @@ export function HandControls({
   isPlaying,
   myColor,
   hand,
+  deckCount,
   selectedCardId,
   draggingCardId,
   rotationDeg,
@@ -48,7 +49,7 @@ export function HandControls({
   targetCandidateCount,
   targetCandidateIndex,
   hasFlippedAlternative,
-  canPass,
+  mustPlaceFreeArea,
   onSelectCard,
   onStartCardDrag,
   onCycleTargetCandidate,
@@ -56,7 +57,6 @@ export function HandControls({
   onToggleFlip,
   onConfirmPreview,
   onCancelPreview,
-  onPassTurn,
 }: HandControlsProps) {
   const pendingDragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -98,7 +98,6 @@ export function HandControls({
       const dy = ev.clientY - startY;
 
       if (pointerType === 'touch') {
-        // Tarik ke atas -> mulai drag kartu ke papan; geser samping -> biarkan scroll horizontal tangan
         if (dy < -10 && Math.abs(dy) > Math.abs(dx) * 1.1) {
           settled = true;
           cleanup();
@@ -140,15 +139,21 @@ export function HandControls({
         <div className="min-h-[38px] flex items-center justify-between gap-2 flex-nowrap overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-2 shrink-0">
             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-extrabold text-[#183B56] tabular-nums">
-              {hand.length} kartu
+              Sisa {deckCount} kartu
             </span>
-            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-              {!isPlaying
-                ? 'Permainan selesai'
-                : isMyTurn
-                  ? 'Ketuk bentuk bercahaya atau seret kartu'
-                  : 'Menunggu giliran...'}
-            </span>
+            {mustPlaceFreeArea && isPlaying && isMyTurn ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-900 whitespace-nowrap">
+                Taruh di Area Kosong — seret/ketuk ruang kosong tanpa menyentuh kartu lain
+              </span>
+            ) : (
+              <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                {!isPlaying
+                  ? 'Permainan selesai'
+                  : isMyTurn
+                    ? 'Pilih kartu Atas/Bawah lalu ketuk bentuk bercahaya atau seret'
+                    : 'Menunggu giliran...'}
+              </span>
+            )}
           </div>
 
           {isPlaying && isMyTurn && (
@@ -231,7 +236,7 @@ export function HandControls({
                         onClick={onConfirmPreview}
                         className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-extrabold whitespace-nowrap"
                       >
-                        Pasang
+                        {mustPlaceFreeArea ? 'Pasang di Area Kosong' : 'Pasang'}
                       </button>
                       <button
                         type="button"
@@ -244,52 +249,44 @@ export function HandControls({
                   )}
                 </>
               )}
-
-              {canPass && (
-                <button
-                  type="button"
-                  onClick={onPassTurn}
-                  className="min-h-[34px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold whitespace-nowrap"
-                >
-                  Lewati
-                </button>
-              )}
             </div>
           )}
         </div>
 
-        {/* Baki seluruh kartu di tangan */}
+        {/* Hanya 2 kartu terluar (Atas & Bawah) dari tumpukan tertutup */}
         {hand.length > 0 ? (
-          <div className="flex items-end gap-2 overflow-x-auto pt-2 pb-1 px-1">
-            {hand.map((card) => {
+          <div className="flex items-center justify-center gap-4 pt-1 pb-0.5 px-1">
+            {hand.map((card, index) => {
               const isSelected = selectedCardId === card.id;
               const isDragging = draggingCardId === card.id;
               const tpl = getCardTemplate(card.templateId);
+              const outerLabel =
+                hand.length === 1 ? 'Kartu Terakhir' : index === 0 ? 'Atas' : 'Bawah';
 
               return (
                 <button
                   key={card.id}
                   type="button"
-                  aria-label={`${tpl.name} (${tpl.dots.length} titik)`}
-                  title={`${tpl.name} (${tpl.dots.length} titik)`}
+                  aria-label={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
+                  title={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
                   onPointerDown={(e) => handleCardPointerDown(card, e)}
                   onClick={() => {
                     if (isPlaying) onSelectCard(card.id);
                   }}
                   className={[
-                    'touch-pan-x shrink-0 rounded-lg p-0.5 transition-transform focus-visible:outline-2 focus-visible:outline-[#183B56]',
+                    'flex items-center gap-2.5 rounded-xl border px-2.5 py-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[#183B56]',
                     isMyTurn && isPlaying
                       ? 'cursor-grab active:cursor-grabbing'
                       : 'cursor-pointer',
                     isSelected
-                      ? '-translate-y-1.5 ring-2 ring-[#183B56] shadow-md bg-slate-100'
-                      : 'hover:-translate-y-0.5 bg-transparent',
-                    isDragging ? 'opacity-25' : 'opacity-100',
+                      ? 'border-[#183B56] bg-slate-100 ring-2 ring-[#183B56] shadow-sm'
+                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100',
+                    isDragging ? 'opacity-30' : 'opacity-100',
                   ].join(' ')}
                 >
                   <svg
                     viewBox={`-4 -4 ${CARD_WIDTH + 8} ${CARD_HEIGHT + 8}`}
-                    className="w-[56px] h-[78px] sm:w-[64px] sm:h-[90px] block pointer-events-none"
+                    className="w-[52px] h-[73px] sm:w-[60px] sm:h-[84px] block pointer-events-none shrink-0"
                     aria-hidden="true"
                   >
                     <CardSvgContent
@@ -298,6 +295,17 @@ export function HandControls({
                       flipped={isSelected ? flipped : false}
                     />
                   </svg>
+                  <div className="text-left pointer-events-none">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      {outerLabel}
+                    </span>
+                    <span className="block text-xs font-extrabold text-[#183B56]">
+                      {tpl.value} titik
+                    </span>
+                    <span className="block text-[11px] font-medium text-slate-600">
+                      {tpl.name}
+                    </span>
+                  </div>
                 </button>
               );
             })}

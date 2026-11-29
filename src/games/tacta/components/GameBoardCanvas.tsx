@@ -9,7 +9,12 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import { CARD_HEIGHT, CARD_WIDTH, getCardTemplate } from '../cardTemplates';
-import { computeSnapCandidates, getCardCorners } from '../geometry';
+import {
+  TABLE_BOUNDS,
+  computeSnapCandidates,
+  getCardCorners,
+  type PlacementValidationOptions,
+} from '../geometry';
 import {
   TACTA_COLOR_META,
   type BoardCard,
@@ -43,12 +48,15 @@ interface GameBoardCanvasProps {
   isMyTurn: boolean;
   selectedHandCard: DeckCard | null;
   myColor: PlayerColor;
+  forbidOwnerId?: string;
+  mustPlaceFreeArea?: boolean;
   activeTarget: { cardId: string; shapeId: string } | null;
   visibleDots: readonly VisibleDotInfo[] | null;
   highlightedPlayerId: string | null;
   boardApiRef: MutableRefObject<BoardApi | null>;
   overlayCard: BoardOverlayCard | null;
   onSelectTarget: (cardId: string, shapeId: string) => void;
+  onEmptyBoardClick?: (worldX: number, worldY: number) => void;
   onTapOverlayCard?: () => void;
   onGrabParkedCard?: (
     pointerId: number,
@@ -77,12 +85,15 @@ export function GameBoardCanvas({
   isMyTurn,
   selectedHandCard,
   myColor,
+  forbidOwnerId,
+  mustPlaceFreeArea = false,
   activeTarget,
   visibleDots,
   highlightedPlayerId,
   boardApiRef,
   overlayCard,
   onSelectTarget,
+  onEmptyBoardClick,
   onTapOverlayCard,
   onGrabParkedCard,
 }: GameBoardCanvasProps) {
@@ -95,6 +106,7 @@ export function GameBoardCanvas({
       overlayCleanupRef.current = null;
     };
   }, []);
+
   const [viewport, setViewport] = useState({ width: 800, height: 540 });
   const [camera, setCamera] = useState<CameraState>({ tx: 400, ty: 270, scale: 1.05 });
   const cameraRef = useRef<CameraState>(camera);
@@ -338,12 +350,28 @@ export function GameBoardCanvas({
   };
 
   const handlePointerUpOrCancel = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const wasMoved = dragRef.current.moved;
+    const wasSingle = pointersRef.current.size === 1 && dragRef.current.active;
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) {
       dragRef.current.pinchDist = null;
     }
     if (pointersRef.current.size === 0) {
       dragRef.current.active = false;
+    }
+
+    if (
+      e.type === 'pointerup' &&
+      wasSingle &&
+      !wasMoved &&
+      mustPlaceFreeArea &&
+      isMyTurn &&
+      onEmptyBoardClick
+    ) {
+      const mapped = boardApiRef.current?.screenToWorld(e.clientX, e.clientY);
+      if (mapped) {
+        onEmptyBoardClick(mapped.worldX, mapped.worldY);
+      }
     }
   };
 
@@ -354,10 +382,14 @@ export function GameBoardCanvas({
 
   const validTargetShapesByCard = useMemo(() => {
     const map = new Map<string, Set<string>>();
-    if (!isMyTurn || !selectedHandCard) return map;
+    if (!isMyTurn || !selectedHandCard || mustPlaceFreeArea) return map;
 
+    const options: PlacementValidationOptions = forbidOwnerId
+      ? { forbidOwnerId }
+      : {};
     const playedTemplate = getCardTemplate(selectedHandCard.templateId);
     for (const boardCard of sortedCards) {
+      if (forbidOwnerId && boardCard.ownerId === forbidOwnerId) continue;
       const tpl = getCardTemplate(boardCard.templateId);
       const validSet = new Set<string>();
       for (const shape of tpl.shapes) {
@@ -366,6 +398,7 @@ export function GameBoardCanvas({
           boardCard,
           shape.id,
           sortedCards,
+          options,
         );
         if (cands.length > 0) {
           validSet.add(shape.id);
@@ -376,7 +409,7 @@ export function GameBoardCanvas({
       }
     }
     return map;
-  }, [isMyTurn, selectedHandCard, sortedCards]);
+  }, [forbidOwnerId, isMyTurn, mustPlaceFreeArea, selectedHandCard, sortedCards]);
 
   const highlightedDots = useMemo(() => {
     if (!highlightedPlayerId || !visibleDots) return [];
@@ -390,6 +423,9 @@ export function GameBoardCanvas({
     },
     [onSelectTarget],
   );
+
+  const boundsWidth = TABLE_BOUNDS.maxX - TABLE_BOUNDS.minX;
+  const boundsHeight = TABLE_BOUNDS.maxY - TABLE_BOUNDS.minY;
 
   return (
     <div
@@ -421,6 +457,33 @@ export function GameBoardCanvas({
         <rect width="100%" height="100%" fill="url(#tacta-dot-grid)" />
 
         <g transform={`translate(${camera.tx}, ${camera.ty}) scale(${camera.scale})`}>
+          {/* Garis outline halus batas area meja bermain */}
+          <g pointerEvents="none">
+            <rect
+              x={TABLE_BOUNDS.minX}
+              y={TABLE_BOUNDS.minY}
+              width={boundsWidth}
+              height={boundsHeight}
+              rx={18}
+              ry={18}
+              fill="rgba(255, 255, 255, 0.32)"
+              stroke="#94A3B8"
+              strokeWidth={2}
+              strokeDasharray="10 8"
+              strokeOpacity={0.65}
+            />
+            <text
+              x={TABLE_BOUNDS.minX + 16}
+              y={TABLE_BOUNDS.minY + 22}
+              fontSize="12"
+              fontWeight="700"
+              fill="#64748B"
+              fillOpacity={0.75}
+            >
+              Batas Area Meja
+            </text>
+          </g>
+
           {sortedCards.map((card) => {
             const clickableShapes = validTargetShapesByCard.get(card.id);
             const selectedShapeId =

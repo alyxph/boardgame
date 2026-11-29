@@ -18,7 +18,9 @@ import {
   computeAllSnapCandidatesForCard,
   findBestSnapCandidate,
   normalizeAngleDeg,
+  validateFreeAreaPlacement,
   type IndexedSnapCandidate,
+  type PlacementValidationOptions,
 } from './geometry';
 import {
   TactaPeerClient,
@@ -30,8 +32,11 @@ import {
   TACTA_COLOR_META,
   type DeckCard,
   type PlaceCardAction,
+  type PlaceFreeAreaAction,
   type TactaHostState,
+  type TactaPlayStyle,
   type TactaSanitizedState,
+  type TactaSuitCount,
 } from './types';
 import { CardSvgContent } from './components/CardSvgContent';
 import {
@@ -66,7 +71,7 @@ function getTactaCues(
 
   const cues: GameCue[] = [];
   if (next.lastActionSeq > previous.lastActionSeq) {
-    cues.push(next.lastActionType === 'pass' ? 'pass' : 'card');
+    cues.push('card');
   }
   if (previous.phase === 'playing' && next.phase === 'finished') {
     cues.push(next.winnerIds.includes(viewerId) ? 'win' : 'end');
@@ -234,11 +239,15 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
 
   const myId = playerIdRef.current;
   const activePlayer = gameState?.players[gameState.currentTurnIndex] ?? null;
+  const myPlayer = gameState?.players.find((p) => p.id === myId) ?? null;
   const isMyTurn =
     Boolean(gameState) &&
     gameState?.phase === 'playing' &&
-    activePlayer?.id === myId;
-  const myPlayer = gameState?.players.find((p) => p.id === myId) ?? null;
+    (gameState.playStyle === 'free_play'
+      ? gameState.myDeckCount > 0
+      : activePlayer?.id === myId);
+  const forbidOwnerId =
+    gameState?.playStyle === 'free_play' ? myId : undefined;
 
   const selectedHandCard = useMemo(() => {
     if (!gameState || gameState.myHand.length === 0) return null;
@@ -250,12 +259,18 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
   const activeCardForSnap = dragState?.card ?? parkedCard?.card ?? selectedHandCard;
 
   const allIndexedCandidates = useMemo<IndexedSnapCandidate[]>(() => {
-    if (!gameState || !isMyTurn || !activeCardForSnap) return [];
+    if (!gameState || !isMyTurn || !activeCardForSnap || gameState.mustPlaceFreeArea) {
+      return [];
+    }
+    const options: PlacementValidationOptions = forbidOwnerId
+      ? { forbidOwnerId }
+      : {};
     return computeAllSnapCandidatesForCard(
       getCardTemplate(activeCardForSnap.templateId),
       gameState.boardCards,
+      options,
     );
-  }, [activeCardForSnap, gameState, isMyTurn]);
+  }, [activeCardForSnap, forbidOwnerId, gameState, isMyTurn]);
 
   const targetCandidates = useMemo(() => {
     if (!activeTarget) return [];
@@ -303,6 +318,35 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     },
     [role],
   );
+
+  const submitFreeAreaAction = useCallback(
+    (cardId: string, x: number, y: number, rotDeg: number, isFlipped: boolean) => {
+      const action: PlaceFreeAreaAction = {
+        cardId,
+        x,
+        y,
+        rotationDeg: rotDeg,
+        flipped: isFlipped,
+      };
+      if (role === 'host') {
+        hostRef.current?.placeFreeArea(action);
+      } else {
+        clientRef.current?.placeFreeArea(action);
+      }
+      setActiveTarget(null);
+      setCandidateIndex(0);
+      setParkedCard(null);
+      setDragState(null);
+      setRotationDeg(0);
+      setFlipped(false);
+    },
+    [role],
+  );
+
+  const mustPlaceFreeAreaRef = useRef(Boolean(gameState?.mustPlaceFreeArea));
+  mustPlaceFreeAreaRef.current = Boolean(gameState?.mustPlaceFreeArea);
+  const boardCardsRef = useRef(gameState?.boardCards ?? []);
+  boardCardsRef.current = gameState?.boardCards ?? [];
 
   const beginDrag = useCallback(
     (
@@ -371,16 +415,38 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       const mapped = boardApiRef.current?.screenToWorld(e.clientX, effectiveY);
 
       if (mapped?.insideBoard) {
-        const match = findBestSnapCandidate(
-          mapped.worldX,
-          mapped.worldY,
-          rotationDegRef.current,
-          flippedRef.current,
-          candidatesRef.current,
-        );
-        if (match) {
-          submitPlaceAction(activeDragCard.id, match);
-          return;
+        if (mustPlaceFreeAreaRef.current) {
+          const validFree = validateFreeAreaPlacement(
+            {
+              x: mapped.worldX,
+              y: mapped.worldY,
+              rotationDeg: rotationDegRef.current,
+              flipped: flippedRef.current,
+            },
+            boardCardsRef.current,
+          ).valid;
+          if (validFree) {
+            submitFreeAreaAction(
+              activeDragCard.id,
+              mapped.worldX,
+              mapped.worldY,
+              rotationDegRef.current,
+              flippedRef.current,
+            );
+            return;
+          }
+        } else {
+          const match = findBestSnapCandidate(
+            mapped.worldX,
+            mapped.worldY,
+            rotationDegRef.current,
+            flippedRef.current,
+            candidatesRef.current,
+          );
+          if (match) {
+            submitPlaceAction(activeDragCard.id, match);
+            return;
+          }
         }
         setParkedCard({
           card: activeDragCard,
@@ -411,11 +477,12 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     activeDragCard,
     activeDragPointerId,
     activeDragPointerType,
+    submitFreeAreaAction,
     submitPlaceAction,
   ]);
 
   const parkedSnap = useMemo(() => {
-    if (!parkedCard) return null;
+    if (!parkedCard || gameState?.mustPlaceFreeArea) return null;
     return findBestSnapCandidate(
       parkedCard.worldX,
       parkedCard.worldY,
@@ -423,10 +490,33 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       flipped,
       allIndexedCandidates,
     );
-  }, [allIndexedCandidates, flipped, parkedCard, rotationDeg]);
+  }, [allIndexedCandidates, flipped, gameState?.mustPlaceFreeArea, parkedCard, rotationDeg]);
+
+  const parkedFreeValid = useMemo(() => {
+    if (!gameState || !gameState.mustPlaceFreeArea || !parkedCard) return false;
+    return validateFreeAreaPlacement(
+      { x: parkedCard.worldX, y: parkedCard.worldY, rotationDeg, flipped },
+      gameState.boardCards,
+    ).valid;
+  }, [flipped, gameState, parkedCard, rotationDeg]);
 
   const overlayCard = useMemo<BoardOverlayCard | null>(() => {
     if (dragState && dragState.insideBoard) {
+      if (gameState?.mustPlaceFreeArea) {
+        const freeValid = validateFreeAreaPlacement(
+          { x: dragState.worldX, y: dragState.worldY, rotationDeg, flipped },
+          gameState.boardCards,
+        ).valid;
+        return {
+          card: dragState.card,
+          x: dragState.worldX,
+          y: dragState.worldY,
+          rotationDeg,
+          flipped,
+          isSnapped: freeValid,
+          isDragging: true,
+        };
+      }
       const snap = findBestSnapCandidate(
         dragState.worldX,
         dragState.worldY,
@@ -456,6 +546,17 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       };
     }
     if (parkedCard) {
+      if (gameState?.mustPlaceFreeArea) {
+        return {
+          card: parkedCard.card,
+          x: parkedCard.worldX,
+          y: parkedCard.worldY,
+          rotationDeg,
+          flipped,
+          isSnapped: parkedFreeValid,
+          isDragging: false,
+        };
+      }
       return {
         card: parkedCard.card,
         x: parkedSnap ? parkedSnap.x : parkedCard.worldX,
@@ -472,7 +573,9 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     allIndexedCandidates,
     dragState,
     flipped,
+    gameState,
     parkedCard,
+    parkedFreeValid,
     parkedSnap,
     rotationDeg,
     selectedHandCard,
@@ -519,6 +622,16 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
 
   const handleConfirmPreview = useCallback(() => {
     if (!isMyTurn) return;
+    if (gameState?.mustPlaceFreeArea && parkedCard && parkedFreeValid) {
+      submitFreeAreaAction(
+        parkedCard.card.id,
+        parkedCard.worldX,
+        parkedCard.worldY,
+        rotationDeg,
+        flipped,
+      );
+      return;
+    }
     if (activeTargetCandidate && selectedHandCard) {
       submitPlaceAction(selectedHandCard.id, activeTargetCandidate);
     } else if (parkedCard && parkedSnap) {
@@ -526,10 +639,15 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     }
   }, [
     activeTargetCandidate,
+    flipped,
+    gameState?.mustPlaceFreeArea,
     isMyTurn,
     parkedCard,
+    parkedFreeValid,
     parkedSnap,
+    rotationDeg,
     selectedHandCard,
+    submitFreeAreaAction,
     submitPlaceAction,
   ]);
 
@@ -539,14 +657,19 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     setParkedCard(null);
   }, []);
 
-  const handlePassTurn = useCallback(() => {
-    if (!isMyTurn || !gameState?.canPass) return;
-    if (role === 'host') {
-      hostRef.current?.passTurn();
-    } else {
-      clientRef.current?.passTurn();
-    }
-  }, [gameState?.canPass, isMyTurn, role]);
+  const handleEmptyBoardClick = useCallback(
+    (worldX: number, worldY: number) => {
+      if (!isMyTurn || !gameState?.mustPlaceFreeArea || !selectedHandCard) return;
+      setActiveTarget(null);
+      setCandidateIndex(0);
+      setParkedCard({
+        card: selectedHandCard,
+        worldX,
+        worldY,
+      });
+    },
+    [gameState?.mustPlaceFreeArea, isMyTurn, selectedHandCard],
+  );
 
   // Shortcut keyboard: R/E putar atau ganti opsi snap, Q putar -45°, F balik, Enter pasang, Escape batal
   useEffect(() => {
@@ -570,7 +693,8 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         handleToggleFlip();
       } else if (
         e.key === 'Enter' &&
-        (activeTargetCandidate || (parkedCard && parkedSnap))
+        (activeTargetCandidate ||
+          (parkedCard && (parkedSnap || (gameState.mustPlaceFreeArea && parkedFreeValid))))
       ) {
         handleConfirmPreview();
       } else if (e.key === 'Escape') {
@@ -590,6 +714,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
     handleToggleFlip,
     isMyTurn,
     parkedCard,
+    parkedFreeValid,
     parkedSnap,
     targetCandidates.length,
   ]);
@@ -724,26 +849,92 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       >
         <div className="room-stack">
           {role === 'host' ? (
-            <label className="flex items-center justify-between gap-3 rounded-xl border border-[#dfdfd5] bg-[#faf9f4] px-3.5 py-2.5 cursor-pointer">
+            <>
               <div>
-                <p className="text-xs sm:text-sm font-bold text-[#182621]">
-                  Tampilkan Skor Live
-                </p>
-                <p className="text-[11px] text-[#53635a]">
-                  Buka atau sembunyikan skor titik selama permainan berlangsung.
-                </p>
+                <span className="room-label">Mode Permainan</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['standard', 'Standar', 'Bergiliran, boleh tutup semua warna'],
+                      ['free_play', 'Mode Bebas', 'Real-time, dilarang tutup warna sendiri'],
+                    ] as [TactaPlayStyle, string, string][]
+                  ).map(([style, label, desc]) => (
+                    <button
+                      key={style}
+                      type="button"
+                      aria-pressed={gameState.playStyle === style}
+                      onClick={() => hostRef.current?.setPlayStyle(style)}
+                      className="room-choice text-left"
+                    >
+                      <span className="block text-xs font-extrabold">{label}</span>
+                      <span className="block text-[11px] font-medium opacity-80 mt-0.5 leading-snug">
+                        {desc}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <input
-                type="checkbox"
-                checked={gameState.showLiveScore}
-                onChange={(e) => hostRef.current?.setShowLiveScore(e.target.checked)}
-                className="w-4 h-4 accent-[#214a3f]"
-              />
-            </label>
+
+              <div>
+                <span className="room-label">Jumlah Suit (Panjang Ronde)</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      [1, '1 Suit', '6 kartu'],
+                      [2, '2 Suit', '12 kartu'],
+                      [3, '3 Suit', '18 kartu'],
+                    ] as [TactaSuitCount, string, string][]
+                  ).map(([count, label, sub]) => (
+                    <button
+                      key={count}
+                      type="button"
+                      aria-pressed={gameState.suitCount === count}
+                      onClick={() => hostRef.current?.setSuitCount(count)}
+                      className="room-choice"
+                    >
+                      <span className="block text-xs font-extrabold">{label}</span>
+                      <span className="block text-[11px] font-medium opacity-80">{sub}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-[#dfdfd5] bg-[#faf9f4] px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <p className="text-xs sm:text-sm font-bold text-[#182621]">
+                    Tampilkan Skor Live
+                  </p>
+                  <p className="text-[11px] text-[#53635a]">
+                    Buka atau sembunyikan skor titik selama permainan berlangsung.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={gameState.showLiveScore}
+                  onChange={(e) => hostRef.current?.setShowLiveScore(e.target.checked)}
+                  className="w-4 h-4 accent-[#214a3f]"
+                />
+              </label>
+            </>
           ) : (
-            <p className="text-sm text-[#53635a] font-medium">
-              Skor Live: {gameState.showLiveScore ? 'Aktif' : 'Disembunyikan hingga akhir'}
-            </p>
+            <div className="rounded-xl border border-[#dfdfd5] bg-[#faf9f4] px-3 py-2 text-xs text-[#53635a] space-y-1">
+              <p>
+                Mode:{' '}
+                <strong className="text-[#182621]">
+                  {gameState.playStyle === 'free_play' ? 'Mode Bebas (Real-time)' : 'Standar'}
+                </strong>{' '}
+                ·{' '}
+                <strong className="text-[#182621]">
+                  {gameState.suitCount} Suit ({gameState.suitCount * 6} kartu)
+                </strong>
+              </p>
+              <p>
+                Skor Live:{' '}
+                <strong className="text-[#182621]">
+                  {gameState.showLiveScore ? 'Aktif' : 'Disembunyikan hingga akhir'}
+                </strong>
+              </p>
+            </div>
           )}
 
           <div className="room-section space-y-2.5">
@@ -846,9 +1037,11 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         title="Tacta"
         room={gameState.roomCode === 'MODE-BOT' ? 'Lawan Bot' : gameState.roomCode}
         details={
-          activePlayer
-            ? `Giliran: ${activePlayer.id === myId ? 'Anda' : activePlayer.name}`
-            : undefined
+          gameState.playStyle === 'free_play'
+            ? 'Mode Bebas (Real-time)'
+            : activePlayer
+              ? `Giliran: ${activePlayer.id === myId ? 'Anda' : activePlayer.name}`
+              : undefined
         }
         connection={connectionStatus}
         onBack={handleGoHome}
@@ -864,6 +1057,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       <PlayerPanel
         players={gameState.players}
         currentTurnIndex={gameState.currentTurnIndex}
+        playStyle={gameState.playStyle}
         myPlayerId={myId}
         canInspectDots={canInspectDots}
         highlightedPlayerId={highlightedPlayerId}
@@ -876,13 +1070,16 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
           lastPlacedCardId={gameState.lastPlacedCardId}
           isMyTurn={isMyTurn}
           selectedHandCard={dragState?.card ?? selectedHandCard}
-          myColor={myPlayer?.color ?? 'cyan'}
+          myColor={myPlayer?.color ?? 'blue'}
+          forbidOwnerId={forbidOwnerId}
+          mustPlaceFreeArea={gameState.mustPlaceFreeArea}
           activeTarget={activeTarget}
           visibleDots={gameState.visibleDots}
           highlightedPlayerId={highlightedPlayerId}
           boardApiRef={boardApiRef}
           overlayCard={overlayCard}
           onSelectTarget={handleSelectTarget}
+          onEmptyBoardClick={handleEmptyBoardClick}
           onTapOverlayCard={handleCycleTargetCandidate}
           onGrabParkedCard={(pointerId, pointerType, clientX, clientY) => {
             if (parkedCard) {
@@ -916,18 +1113,23 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       <HandControls
         isMyTurn={isMyTurn}
         isPlaying={gameState.phase === 'playing'}
-        myColor={myPlayer?.color ?? 'cyan'}
+        myColor={myPlayer?.color ?? 'blue'}
         hand={gameState.myHand}
+        deckCount={gameState.myDeckCount}
         selectedCardId={selectedHandCard?.id ?? null}
         draggingCardId={dragState?.card.id ?? null}
         rotationDeg={rotationDeg}
         flipped={flipped}
         hasPreview={Boolean(activeTargetCandidate || parkedCard)}
-        canConfirmPreview={Boolean(activeTargetCandidate || (parkedCard && parkedSnap))}
+        canConfirmPreview={Boolean(
+          activeTargetCandidate ||
+            (parkedCard &&
+              (gameState.mustPlaceFreeArea ? parkedFreeValid : Boolean(parkedSnap))),
+        )}
         targetCandidateCount={targetCandidates.length}
         targetCandidateIndex={safeTargetIndex}
         hasFlippedAlternative={hasFlippedAlternative}
-        canPass={gameState.canPass}
+        mustPlaceFreeArea={gameState.mustPlaceFreeArea}
         onSelectCard={(cardId) => {
           setSelectedCardId(cardId);
           setActiveTarget(null);
@@ -942,7 +1144,6 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         onToggleFlip={handleToggleFlip}
         onConfirmPreview={handleConfirmPreview}
         onCancelPreview={handleCancelPreview}
-        onPassTurn={handlePassTurn}
       />
 
       {dragState && !dragState.insideBoard && (
@@ -967,7 +1168,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
           >
             <CardSvgContent
               templateId={dragState.card.templateId}
-              color={myPlayer?.color ?? 'cyan'}
+              color={myPlayer?.color ?? 'blue'}
               flipped={flipped}
               isGhost
             />
@@ -980,6 +1181,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
           players={gameState.players}
           scores={gameState.scores}
           winnerIds={gameState.winnerIds}
+          wonByTieBreaker={gameState.wonByTieBreaker}
           role={role}
           highlightedPlayerId={highlightedPlayerId}
           onHighlightPlayer={setHighlightedPlayerId}
