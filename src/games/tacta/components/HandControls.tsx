@@ -1,12 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { playGameCues, unlockGameAudio } from '../../../audio/gameAudio';
 import { CARD_HEIGHT, CARD_WIDTH, getCardTemplate } from '../cardTemplates';
-import type { DeckCard, PlayerColor } from '../types';
+import { TACTA_COLOR_META, type DeckCard, type PlayerColor } from '../types';
 import { CardSvgContent } from './CardSvgContent';
 
 interface HandControlsProps {
   isMyTurn: boolean;
   isPlaying: boolean;
   myColor: PlayerColor;
+  activePlayerName?: string;
   hand: readonly DeckCard[];
   deckCount: number;
   selectedCardId: string | null;
@@ -38,6 +40,7 @@ export function HandControls({
   isMyTurn,
   isPlaying,
   myColor,
+  activePlayerName,
   hand,
   deckCount,
   selectedCardId,
@@ -59,13 +62,52 @@ export function HandControls({
   onCancelPreview,
 }: HandControlsProps) {
   const pendingDragCleanupRef = useRef<(() => void) | null>(null);
+  const prevDeckCountRef = useRef(deckCount);
+  const prevHandIdsRef = useRef<Set<string>>(new Set(hand.map((c) => c.id)));
+  const drawAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [pendingDrawCardId, setPendingDrawCardId] = useState<string | null>(null);
+  const [recentlyDrawnId, setRecentlyDrawnId] = useState<string | null>(null);
+  const [deckNudging, setDeckNudging] = useState(false);
 
   useEffect(() => {
     return () => {
       pendingDragCleanupRef.current?.();
       pendingDragCleanupRef.current = null;
+      if (drawAnimTimerRef.current) clearTimeout(drawAnimTimerRef.current);
+      if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
     };
   }, []);
+
+  // Deteksi kartu pengganti baru saat pemain baru saja memasang 1 kartu agar terasa diambil dari tumpukan tertutup
+  useEffect(() => {
+    const prevCount = prevDeckCountRef.current;
+    const prevIds = prevHandIdsRef.current;
+    prevDeckCountRef.current = deckCount;
+    prevHandIdsRef.current = new Set(hand.map((c) => c.id));
+
+    if (!isPlaying || deckCount > prevCount || hand.length <= 1) {
+      setPendingDrawCardId(null);
+      return;
+    }
+
+    if (deckCount < prevCount) {
+      const newlyArrived = hand.find((c) => !prevIds.has(c.id)) ?? null;
+      if (newlyArrived) {
+        setPendingDrawCardId(newlyArrived.id);
+        const otherOpen = hand.find((c) => c.id !== newlyArrived.id);
+        if (otherOpen) {
+          onSelectCard(otherOpen.id);
+        }
+        return;
+      }
+    }
+
+    if (pendingDrawCardId && !hand.some((c) => c.id === pendingDrawCardId)) {
+      setPendingDrawCardId(null);
+    }
+  }, [deckCount, hand, isPlaying, onSelectCard, pendingDrawCardId]);
 
   const handleCardPointerDown = (
     card: DeckCard,
@@ -96,17 +138,7 @@ export function HandControls({
       if (ev.pointerId !== pointerId || settled) return;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
-
-      if (pointerType === 'touch') {
-        if (dy < -10 && Math.abs(dy) > Math.abs(dx) * 1.1) {
-          settled = true;
-          cleanup();
-          onStartCardDrag(card, pointerId, pointerType, ev.clientX, ev.clientY);
-        } else if (Math.abs(dx) > 12 && Math.abs(dx) >= Math.abs(dy)) {
-          settled = true;
-          cleanup();
-        }
-      } else if (Math.hypot(dx, dy) > 6) {
+      if (Math.hypot(dx, dy) > 6) {
         settled = true;
         cleanup();
         onStartCardDrag(card, pointerId, pointerType, ev.clientX, ev.clientY);
@@ -132,189 +164,385 @@ export function HandControls({
     window.addEventListener('pointercancel', onCancel);
   };
 
+  const handleClosedDeckTap = () => {
+    unlockGameAudio();
+    playGameCues(['paper']);
+
+    if (pendingDrawCardId && hand.some((c) => c.id === pendingDrawCardId)) {
+      const drawnId = pendingDrawCardId;
+      setPendingDrawCardId(null);
+      setRecentlyDrawnId(drawnId);
+      if (drawAnimTimerRef.current) clearTimeout(drawAnimTimerRef.current);
+      drawAnimTimerRef.current = setTimeout(() => {
+        setRecentlyDrawnId(null);
+      }, 320);
+      onSelectCard(drawnId);
+      return;
+    }
+
+    setDeckNudging(false);
+    requestAnimationFrame(() => setDeckNudging(true));
+    if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
+    nudgeTimerRef.current = setTimeout(() => setDeckNudging(false), 220);
+  };
+
+  const meta = TACTA_COLOR_META[myColor];
+  const visibleHand = pendingDrawCardId
+    ? hand.filter((c) => c.id !== pendingDrawCardId)
+    : hand;
+  const effectiveOpenHand = visibleHand.length > 0 ? visibleHand : hand;
+  const hasPendingDraw =
+    Boolean(pendingDrawCardId) &&
+    hand.some((c) => c.id === pendingDrawCardId) &&
+    effectiveOpenHand.length < hand.length;
+  const hiddenDisplayCount = Math.max(0, deckCount - effectiveOpenHand.length);
+
+  const showFloatingBar =
+    isPlaying && isMyTurn && (hasPreview || targetCandidateCount > 0 || mustPlaceFreeArea);
+  const totalOpen = effectiveOpenHand.length;
+  const mid = (totalOpen - 1) / 2;
+
   return (
-    <footer className="shrink-0 bg-white border-t border-slate-200 px-3 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] z-20">
-      <div className="max-w-6xl mx-auto space-y-1.5">
-        {/* Strip kontrol ringkas */}
-        <div className="min-h-[38px] flex items-center justify-between gap-2 flex-nowrap overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-2 shrink-0">
+    <footer
+      style={
+        isMyTurn && isPlaying
+          ? { borderTopColor: meta.stroke, borderTopWidth: 2 }
+          : undefined
+      }
+      className="relative z-20 shrink-0 overflow-visible bg-white border-t border-slate-200 px-2.5 pt-2 pb-[calc(0.65rem+env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(15,23,42,0.06)]"
+    >
+      {/* Bar aksi mengambang di atas dock agar tinggi area kartu tetap stabil dan papan tidak mengecil */}
+      {showFloatingBar && (
+        <div className="pointer-events-none absolute bottom-full left-2 right-2 mb-1.5 z-30 flex items-center justify-center">
+          <div className="pointer-events-auto inline-flex items-center justify-center flex-wrap gap-1.5 max-w-full rounded-xl bg-white/95 backdrop-blur-xs border border-slate-200 px-2.5 py-1.5 shadow-md">
+            {targetCandidateCount > 0 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={targetCandidateCount <= 1}
+                  onClick={onCycleTargetCandidate}
+                  title="Ganti posisi/rotasi opsi snap (R)"
+                  className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-45 text-[#183B56] text-xs font-bold whitespace-nowrap"
+                >
+                  Opsi ({targetCandidateIndex + 1}/{targetCandidateCount})
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasFlippedAlternative}
+                  onClick={onToggleFlip}
+                  title="Balik kartu horizontal (F)"
+                  className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-45 text-[#183B56] text-xs font-bold whitespace-nowrap"
+                >
+                  Balik
+                </button>
+                <button
+                  type="button"
+                  onClick={onConfirmPreview}
+                  className="min-h-[32px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold whitespace-nowrap"
+                >
+                  Pasang
+                </button>
+                <button
+                  type="button"
+                  onClick={onCancelPreview}
+                  className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap"
+                >
+                  Batal
+                </button>
+              </>
+            ) : (
+              <>
+                {mustPlaceFreeArea && (
+                  <span className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5">
+                    Taruh di Area Kosong
+                  </span>
+                )}
+                {hasPreview && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!canConfirmPreview}
+                      onClick={onConfirmPreview}
+                      className="min-h-[32px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-extrabold whitespace-nowrap"
+                    >
+                      {mustPlaceFreeArea ? 'Pasang di Area Kosong' : 'Pasang'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onCancelPreview}
+                      className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap"
+                    >
+                      Batal
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="max-w-5xl mx-auto">
+        {/* Baris 1 ala Sequence: Sisa kartu di kiri, giliran di tengah, putar/balik di kanan */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 min-h-[30px]">
+          <div className="justify-self-start">
             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-extrabold text-[#183B56] tabular-nums">
-              Sisa {deckCount} kartu
+              {deckCount} kartu
             </span>
-            {mustPlaceFreeArea && isPlaying && isMyTurn ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-900 whitespace-nowrap">
-                Taruh di Area Kosong — seret/ketuk ruang kosong tanpa menyentuh kartu lain
+          </div>
+
+          <div className="justify-self-center min-w-0 max-w-full">
+            {!isPlaying ? (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold">
+                Permainan Selesai
+              </span>
+            ) : isMyTurn ? (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#183B56] text-white text-[11px] sm:text-xs font-extrabold uppercase tracking-wide shadow-xs"
+              >
+                <span className={`w-2 h-2 rounded-full animate-pulse ${meta.dotClass} ring-1 ring-white/80`} />
+                GILIRAN ANDA
               </span>
             ) : (
-              <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-                {!isPlaying
-                  ? 'Permainan selesai'
-                  : isMyTurn
-                    ? 'Pilih kartu Atas/Bawah lalu ketuk bentuk bercahaya atau seret'
-                    : 'Menunggu giliran...'}
+              <span
+                role="status"
+                className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-[#183B56] text-[11px] sm:text-xs font-bold max-w-[160px] sm:max-w-none truncate"
+              >
+                {activePlayerName ? `Giliran ${activePlayerName}` : 'Menunggu giliran...'}
               </span>
             )}
           </div>
 
-          {isPlaying && isMyTurn && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              {targetCandidateCount > 0 ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={targetCandidateCount <= 1}
-                    onClick={onCycleTargetCandidate}
-                    title="Ganti posisi/rotasi opsi snap (R)"
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-45 text-[#183B56] text-xs font-bold whitespace-nowrap"
-                  >
-                    Opsi Lain (R) {targetCandidateIndex + 1}/{targetCandidateCount}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!hasFlippedAlternative}
-                    onClick={onToggleFlip}
-                    title="Balik kartu horizontal (F)"
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-45 text-[#183B56] text-xs font-bold whitespace-nowrap"
-                  >
-                    Balik (F)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onConfirmPreview}
-                    className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold whitespace-nowrap"
-                  >
-                    Pasang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onCancelPreview}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap"
-                  >
-                    Batal
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onRotateStep(-45)}
-                    title="Putar kiri 45° (Q)"
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#183B56] text-xs font-bold whitespace-nowrap"
-                  >
-                    ↺ -45°
-                  </button>
-                  <span className="text-[11px] font-mono font-bold text-[#183B56] w-9 text-center tabular-nums">
-                    {rotationDeg}°
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onRotateStep(45)}
-                    title="Putar kanan 45° (R)"
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#183B56] text-xs font-bold whitespace-nowrap"
-                  >
-                    ↻ +45°
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onToggleFlip}
-                    title="Balik kartu horizontal (F)"
-                    className={[
-                      'min-h-[34px] px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors',
-                      flipped
-                        ? 'bg-[#183B56] border-[#183B56] text-white'
-                        : 'bg-slate-50 border-slate-300 hover:bg-slate-100 text-[#183B56]',
-                    ].join(' ')}
-                  >
-                    Balik
-                  </button>
-
-                  {hasPreview && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={!canConfirmPreview}
-                        onClick={onConfirmPreview}
-                        className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-extrabold whitespace-nowrap"
-                      >
-                        {mustPlaceFreeArea ? 'Pasang di Area Kosong' : 'Pasang'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onCancelPreview}
-                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap"
-                      >
-                        Batal
-                      </button>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Hanya 2 kartu terluar (Atas & Bawah) dari tumpukan tertutup */}
-        {hand.length > 0 ? (
-          <div className="flex items-center justify-center gap-4 pt-1 pb-0.5 px-1">
-            {hand.map((card, index) => {
-              const isSelected = selectedCardId === card.id;
-              const isDragging = draggingCardId === card.id;
-              const tpl = getCardTemplate(card.templateId);
-              const outerLabel =
-                hand.length === 1 ? 'Kartu Terakhir' : index === 0 ? 'Atas' : 'Bawah';
-
-              return (
+          <div className="justify-self-end flex items-center gap-1">
+            {isPlaying && isMyTurn && targetCandidateCount === 0 && (
+              <>
                 <button
-                  key={card.id}
                   type="button"
-                  aria-label={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
-                  title={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
-                  onPointerDown={(e) => handleCardPointerDown(card, e)}
-                  onClick={() => {
-                    if (isPlaying) onSelectCard(card.id);
-                  }}
+                  onClick={() => onRotateStep(-45)}
+                  title="Putar kiri 45° (Q)"
+                  aria-label="Putar kiri 45 derajat"
+                  className="h-7 px-2 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#183B56] text-xs font-bold"
+                >
+                  ↺
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRotateStep(45)}
+                  title={`Putar kanan 45° (R) — ${rotationDeg}°`}
+                  aria-label="Putar kanan 45 derajat"
+                  className="h-7 px-2 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#183B56] text-xs font-bold"
+                >
+                  ↻
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleFlip}
+                  title="Balik kartu (F)"
+                  aria-label="Balik kartu"
                   className={[
-                    'flex items-center gap-2.5 rounded-xl border px-2.5 py-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[#183B56]',
-                    isMyTurn && isPlaying
-                      ? 'cursor-grab active:cursor-grabbing'
-                      : 'cursor-pointer',
-                    isSelected
-                      ? 'border-[#183B56] bg-slate-100 ring-2 ring-[#183B56] shadow-sm'
-                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100',
-                    isDragging ? 'opacity-30' : 'opacity-100',
+                    'h-7 px-2 rounded-md border text-[11px] font-bold transition-colors',
+                    flipped
+                      ? 'bg-[#183B56] border-[#183B56] text-white'
+                      : 'bg-slate-50 border-slate-300 hover:bg-slate-100 text-[#183B56]',
                   ].join(' ')}
                 >
-                  <svg
-                    viewBox={`-4 -4 ${CARD_WIDTH + 8} ${CARD_HEIGHT + 8}`}
-                    className="w-[52px] h-[73px] sm:w-[60px] sm:h-[84px] block pointer-events-none shrink-0"
-                    aria-hidden="true"
-                  >
-                    <CardSvgContent
-                      templateId={card.templateId}
-                      color={myColor}
-                      flipped={isSelected ? flipped : false}
-                    />
-                  </svg>
-                  <div className="text-left pointer-events-none">
-                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      {outerLabel}
-                    </span>
-                    <span className="block text-xs font-extrabold text-[#183B56]">
-                      {tpl.value} titik
-                    </span>
-                    <span className="block text-[11px] font-medium text-slate-600">
-                      {tpl.name}
-                    </span>
-                  </div>
+                  Balik
                 </button>
-              );
-            })}
+              </>
+            )}
           </div>
-        ) : (
-          <div className="py-3 text-center text-xs font-semibold text-slate-500">
-            Seluruh kartu Anda sudah dimainkan.
-          </div>
-        )}
+        </div>
+
+        {/* Kipas kartu terbuka + tumpukan kartu tertutup interaktif di sebelahnya */}
+        <div className="relative flex min-h-[110px] sm:min-h-[124px] items-end justify-center gap-3.5 sm:gap-5 pt-3 pb-1 overflow-visible">
+          {deckCount === 0 ? (
+            <p className="text-xs text-slate-400 py-6">Tidak ada kartu tersisa.</p>
+          ) : (
+            <>
+              <div className="flex items-end justify-center gap-2 sm:gap-4 touch-none select-none overflow-visible">
+                {effectiveOpenHand.map((card, index) => {
+                  const isSelected = selectedCardId === card.id;
+                  const isDragging = draggingCardId === card.id;
+                  const isJustDrawn = recentlyDrawnId === card.id;
+                  const tpl = getCardTemplate(card.templateId);
+                  const offset = index - mid;
+                  const baseAngle = offset * 5.5;
+                  const arcY = offset * offset * 2.5;
+                  const outerLabel =
+                    effectiveOpenHand.length === 1
+                      ? 'Kartu Terbuka'
+                      : index === 0
+                        ? 'Atas'
+                        : 'Bawah';
+
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      aria-label={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
+                      title={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
+                      onPointerDown={(e) => handleCardPointerDown(card, e)}
+                      onClick={(e) => {
+                        if (e.detail === 0 && isPlaying) onSelectCard(card.id);
+                      }}
+                      style={{
+                        transform: isSelected
+                          ? 'translateY(-13px) rotate(0deg) scale(1.07)'
+                          : `translateY(${arcY.toFixed(1)}px) rotate(${baseAngle.toFixed(1)}deg)`,
+                        zIndex: isSelected ? 30 : index + 1,
+                      }}
+                      className={[
+                        'touch-none select-none relative rounded-xl p-0.5 transition-all duration-200 ease-out origin-[50%_85%] focus-visible:outline-2 focus-visible:outline-[#183B56]',
+                        isMyTurn && isPlaying
+                          ? 'cursor-grab active:cursor-grabbing'
+                          : 'cursor-pointer',
+                        isSelected
+                          ? 'drop-shadow-[0_8px_16px_rgba(24,59,86,0.28)]'
+                          : 'hover:brightness-[1.03]',
+                        isJustDrawn ? 'tacta-card-draw' : '',
+                        isDragging ? 'opacity-25' : 'opacity-100',
+                      ].join(' ')}
+                    >
+                      <svg
+                        viewBox={`-4 -4 ${CARD_WIDTH + 8} ${CARD_HEIGHT + 8}`}
+                        className="w-[64px] h-[90px] sm:w-[74px] sm:h-[104px] block pointer-events-none"
+                        aria-hidden="true"
+                      >
+                        <CardSvgContent
+                          templateId={card.templateId}
+                          color={myColor}
+                          flipped={isSelected ? flipped : false}
+                          isLastPlaced={isSelected}
+                        />
+                      </svg>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tumpukan kartu tertutup di sebelah kanan: ketuk untuk ambil/buka kartu berikutnya */}
+              {hiddenDisplayCount > 0 && (
+                <div className="flex items-end pl-2 sm:pl-3 border-l border-slate-200/80">
+                  <button
+                    type="button"
+                    onClick={handleClosedDeckTap}
+                    aria-label={
+                      hasPendingDraw
+                        ? `Ambil kartu baru dari tumpukan tertutup (${hiddenDisplayCount} tersisa)`
+                        : `Tumpukan kartu tertutup (${hiddenDisplayCount} kartu)`
+                    }
+                    title={
+                      hasPendingDraw
+                        ? 'Ketuk untuk mengambil kartu baru'
+                        : `Tumpukan tertutup (${hiddenDisplayCount} kartu)`
+                    }
+                    className={[
+                      'relative rounded-xl p-0.5 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-[#183B56]',
+                      hasPendingDraw
+                        ? '-translate-y-1.5 drop-shadow-[0_6px_14px_rgba(16,185,129,0.34)]'
+                        : 'hover:-translate-y-0.5 opacity-95',
+                      deckNudging ? 'tacta-deck-nudge' : '',
+                    ].join(' ')}
+                  >
+                    <svg
+                      viewBox={`-6 -6 ${CARD_WIDTH + 14} ${CARD_HEIGHT + 12}`}
+                      className="w-[64px] h-[90px] sm:w-[74px] sm:h-[104px] block pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      {/* Lapisan kartu di bawah tumpukan */}
+                      {hiddenDisplayCount >= 3 && (
+                        <rect
+                          x={5}
+                          y={-4}
+                          width={CARD_WIDTH}
+                          height={CARD_HEIGHT}
+                          rx={7}
+                          ry={7}
+                          fill="#0F172A"
+                          stroke={meta.stroke}
+                          strokeWidth={1.3}
+                          strokeOpacity={0.45}
+                        />
+                      )}
+                      {hiddenDisplayCount >= 2 && (
+                        <rect
+                          x={2.5}
+                          y={-2}
+                          width={CARD_WIDTH}
+                          height={CARD_HEIGHT}
+                          rx={7}
+                          ry={7}
+                          fill="#1E293B"
+                          stroke={meta.stroke}
+                          strokeWidth={1.5}
+                          strokeOpacity={0.7}
+                        />
+                      )}
+
+                      {/* Kartu tertutup teratas */}
+                      <rect
+                        x={0}
+                        y={0}
+                        width={CARD_WIDTH}
+                        height={CARD_HEIGHT}
+                        rx={7}
+                        ry={7}
+                        fill="#1E293B"
+                        stroke={hasPendingDraw ? '#10B981' : meta.stroke}
+                        strokeWidth={hasPendingDraw ? 2.8 : 2}
+                      />
+                      <rect
+                        x={8}
+                        y={8}
+                        width={CARD_WIDTH - 16}
+                        height={CARD_HEIGHT - 16}
+                        rx={5}
+                        ry={5}
+                        fill="none"
+                        stroke={meta.stroke}
+                        strokeWidth={1.2}
+                        strokeOpacity={0.45}
+                        strokeDasharray="4 3"
+                      />
+                      <polygon
+                        points="50,36 74,70 50,104 26,70"
+                        fill={meta.fill}
+                        stroke={meta.stroke}
+                        strokeWidth={1.5}
+                        strokeOpacity={0.75}
+                      />
+                      <circle
+                        cx={50}
+                        cy={70}
+                        r={15}
+                        fill="#0F172A"
+                        stroke={hasPendingDraw ? '#10B981' : meta.stroke}
+                        strokeWidth={1.6}
+                      />
+                      <text
+                        x={50}
+                        y={74.5}
+                        textAnchor="middle"
+                        fontSize="13"
+                        fontWeight="800"
+                        fill="#FFFFFF"
+                      >
+                        {hiddenDisplayCount}
+                      </text>
+                    </svg>
+
+                    {hasPendingDraw && (
+                      <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-extrabold tracking-wide shadow-sm whitespace-nowrap animate-pulse">
+                        Ambil
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </footer>
   );

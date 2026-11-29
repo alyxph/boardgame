@@ -629,7 +629,7 @@ export function findBestSnapCandidate(
       cand.targetCentroidX - worldX,
       cand.targetCentroidY - worldY,
     );
-    if (distCenter > 68 && distTarget > 54) continue;
+    if (distCenter > 88 && distTarget > 72) continue;
 
     const rawDiff = Math.abs(normalizeAngleDeg(cand.rotationDeg) - normRot);
     const angleDiff = Math.min(rawDiff, 360 - rawDiff);

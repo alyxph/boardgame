@@ -487,13 +487,19 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
       setDragState(null);
     };
 
+    const preventTouchScroll = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('touchmove', preventTouchScroll, { passive: false });
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('touchmove', preventTouchScroll);
     };
   }, [
     activeDragCard,
@@ -1141,7 +1147,13 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
           overlayCard={overlayCard}
           onSelectTarget={handleSelectTarget}
           onEmptyBoardClick={handleEmptyBoardClick}
-          onTapOverlayCard={handleCycleTargetCandidate}
+          onTapOverlayCard={() => {
+            if (targetCandidates.length > 1) {
+              handleCycleTargetCandidate();
+            } else if (parkedCard) {
+              handleRotateStep(45);
+            }
+          }}
           onGrabParkedCard={(pointerId, pointerType, clientX, clientY) => {
             if (parkedCard) {
               beginDrag(parkedCard.card, pointerId, pointerType, clientX, clientY);
@@ -1175,6 +1187,9 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
         isMyTurn={isMyTurn}
         isPlaying={gameState.phase === 'playing'}
         myColor={myPlayer?.color ?? 'blue'}
+        activePlayerName={
+          gameState.playStyle === 'free_play' ? undefined : activePlayer?.name
+        }
         hand={gameState.myHand}
         deckCount={gameState.myDeckCount}
         selectedCardId={selectedHandCard?.id ?? null}

@@ -25,3 +25,35 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+@keyframes tacta-card-draw {
+  0% {
+    opacity: 0.35;
+    transform: translateX(44px) scale(0.92) rotate(8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes tacta-deck-nudge {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  35% {
+    transform: translateX(-3px) rotate(-2.5deg);
+  }
+  70% {
+    transform: translateX(2px) rotate(1.5deg);
+  }
+}
+
+.tacta-card-draw {
+  animation: tacta-card-draw 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tacta-deck-nudge {
+  animation: tacta-deck-nudge 180ms ease-in-out;
+}
