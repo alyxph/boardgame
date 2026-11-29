@@ -702,18 +702,47 @@ export function CheckersApp({
 
   // 3. Layar Permainan Aktif & Selesai
   const isBotRoom = gameState.roomCode === 'MODE-BOT';
-  const activePlayer = gameState.players.find((p) => p.color === gameState.currentTurn) ?? null;
   const isMyTurn =
     gameState.phase === 'playing' && myColor !== null && gameState.currentTurn === myColor;
+  const bottomPlayer =
+    myPlayer ??
+    gameState.players.find((p) => p.color === 'white') ??
+    gameState.players[0] ??
+    null;
+  const topPlayer =
+    gameState.players.find((p) => p.id !== bottomPlayer?.id) ?? null;
+  const recentMoves = gameState.history.slice(-6);
+
+  const controlsNode = (
+    <Controls
+      state={gameState}
+      myColor={myColor}
+      theme={boardTheme}
+      onThemeChange={setBoardTheme}
+      onOfferDraw={() =>
+        role === 'host'
+          ? hostRef.current?.hostOfferDraw()
+          : clientRef.current?.offerDraw()
+      }
+      onRespondDraw={(accept) =>
+        role === 'host'
+          ? hostRef.current?.hostRespondDraw(accept)
+          : clientRef.current?.respondDraw(accept)
+      }
+      onResign={() =>
+        role === 'host' ? hostRef.current?.hostResign() : clientRef.current?.resign()
+      }
+    />
+  );
 
   const sidePanel = (
     <div className="space-y-3">
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+      <div className="bg-[#fffefa] rounded-xl border border-[#dfdfd5] p-3.5 space-y-2.5 shadow-xs">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-[#183B56]">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-[#182621]">
             Pemain
           </h2>
-          <span className="text-[11px] font-semibold text-slate-500">
+          <span className="text-[11px] font-semibold text-[#53635a]">
             {CHECKERS_VARIANT_META[gameState.settings.variant].shortLabel}
           </span>
         </div>
@@ -727,8 +756,8 @@ export function CheckersApp({
                 className={[
                   'flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors',
                   isActive
-                    ? 'border-[#183B56] bg-sky-50/70'
-                    : 'border-slate-200 bg-slate-50',
+                    ? 'border-[#3d6b57] bg-[#e6f1e8]'
+                    : 'border-[#dfdfd5] bg-[#faf9f4]',
                 ].join(' ')}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -741,17 +770,17 @@ export function CheckersApp({
                     }`}
                   />
                   <div className="min-w-0">
-                    <p className="text-xs sm:text-sm font-bold text-[#183B56] truncate">
+                    <p className="text-xs sm:text-sm font-bold text-[#182621] truncate">
                       {p.name}
                       {p.id === myId ? ' (Anda)' : ''}
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-[#53635a]">
                       Sisa {pieceCounts[p.color]} · Makan +{gameState.capturedByColor[p.color]}
                     </p>
                   </div>
                 </div>
                 {isActive && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#183B56] text-white shrink-0">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#214a3f] text-white shrink-0">
                     Giliran
                   </span>
                 )}
@@ -761,32 +790,98 @@ export function CheckersApp({
         </div>
       </div>
 
-      <Controls
-        state={gameState}
-        myColor={myColor}
-        theme={boardTheme}
-        onThemeChange={setBoardTheme}
-        onOfferDraw={() =>
-          role === 'host'
-            ? hostRef.current?.hostOfferDraw()
-            : clientRef.current?.offerDraw()
-        }
-        onRespondDraw={(accept) =>
-          role === 'host'
-            ? hostRef.current?.hostRespondDraw(accept)
-            : clientRef.current?.respondDraw(accept)
-        }
-        onResign={() =>
-          role === 'host' ? hostRef.current?.hostResign() : clientRef.current?.resign()
-        }
-      />
+      {controlsNode}
 
       <MoveHistory history={gameState.history} />
     </div>
   );
 
+  const renderBoardPlayerStrip = (
+    player: (typeof gameState.players)[number] | null,
+    position: 'top' | 'bottom',
+  ) => {
+    if (!player) return null;
+    const isTurn =
+      gameState.phase === 'playing' && gameState.currentTurn === player.color;
+    const isLocal = player.id === myId;
+
+    return (
+      <div
+        className={[
+          'max-w-[min(100%,540px)] mx-auto flex items-center justify-between gap-2 rounded-xl border px-3 py-2 shadow-xs transition-colors',
+          isTurn
+            ? 'border-[#3d6b57] bg-[#e6f1e8]'
+            : 'border-[#dfdfd5] bg-[#fffefa]',
+        ].join(' ')}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            aria-hidden="true"
+            className={`w-4 h-4 rounded-full border shrink-0 ${
+              player.color === 'black'
+                ? 'bg-slate-900 border-slate-700'
+                : 'bg-white border-slate-400'
+            }`}
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs sm:text-sm font-extrabold text-[#182621] truncate">
+                {player.name}
+                {isLocal ? ' (Anda)' : ''}
+              </span>
+              {player.isBot && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 shrink-0">
+                  Bot
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] font-medium text-[#53635a]">
+              Sisa {pieceCounts[player.color]} · Makan +{gameState.capturedByColor[player.color]}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+          {position === 'bottom' && gameState.multiJump && isTurn && (
+            <span className="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+              Lanjut Lompat
+            </span>
+          )}
+          {position === 'bottom' &&
+            !gameState.multiJump &&
+            forcedCaptureActive &&
+            isMyTurn && (
+              <span className="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                Wajib Makan
+              </span>
+            )}
+          {isTurn ? (
+            <span className="text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#214a3f] text-white">
+              {isLocal ? 'Giliran Anda' : 'Giliran'}
+            </span>
+          ) : position === 'top' ? (
+            <span className="text-[11px] font-semibold text-[#53635a]">
+              {CHECKERS_VARIANT_META[gameState.settings.variant].shortLabel}
+            </span>
+          ) : null}
+          {isTurn && remainingSec !== null && (
+            <span
+              className={`text-xs font-mono font-bold px-2 py-0.5 rounded ${
+                remainingSec <= 10
+                  ? 'bg-red-100 text-red-700'
+                  : 'bg-[#fffefa] border border-[#cbd5cd] text-[#182621]'
+              }`}
+            >
+              {remainingSec} dtk
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="game-table min-h-[100dvh] flex flex-col bg-[#F4F6FA]" data-game="checkers">
+    <div className="game-table min-h-[100dvh] flex flex-col bg-[#f8f7f2]" data-game="checkers">
       <GameHeader
         title="Checkers & Draughts"
         room={isBotRoom ? 'Lawan Bot' : gameState.roomCode}
@@ -830,53 +925,10 @@ export function CheckersApp({
         </div>
       )}
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-5">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-2.5 sm:py-5">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
-          <div className="space-y-3">
-            {/* Bar Status Giliran */}
-            <div className="max-w-[min(100%,540px)] mx-auto flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 shadow-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  aria-hidden="true"
-                  className={`w-3.5 h-3.5 rounded-full border shrink-0 ${
-                    gameState.currentTurn === 'black'
-                      ? 'bg-slate-900 border-slate-700'
-                      : 'bg-white border-slate-400'
-                  }`}
-                />
-                <span className="text-xs sm:text-sm font-extrabold text-[#183B56] truncate">
-                  {gameState.phase === 'finished'
-                    ? 'Permainan Selesai'
-                    : isMyTurn
-                      ? `Giliran Anda (${CHECKERS_COLOR_LABEL[gameState.currentTurn]})`
-                      : `Giliran ${activePlayer?.name ?? CHECKERS_COLOR_LABEL[gameState.currentTurn]}`}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {gameState.multiJump && (
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
-                    Lanjut Lompat Berantai
-                  </span>
-                )}
-                {!gameState.multiJump && forcedCaptureActive && isMyTurn && (
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
-                    Wajib Makan
-                  </span>
-                )}
-                {remainingSec !== null && gameState.phase === 'playing' && (
-                  <span
-                    className={`text-xs font-mono font-bold px-2 py-0.5 rounded ${
-                      remainingSec <= 10
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-slate-100 text-[#183B56]'
-                    }`}
-                  >
-                    {remainingSec} dtk
-                  </span>
-                )}
-              </div>
-            </div>
+          <div className="space-y-2.5">
+            {renderBoardPlayerStrip(topPlayer, 'top')}
 
             {gameState.phase === 'playing' &&
               gameState.drawOffer &&
@@ -921,6 +973,43 @@ export function CheckersApp({
               onSelectFrom={setSelectedFrom}
               onExecuteMove={handleExecuteMove}
             />
+
+            {renderBoardPlayerStrip(bottomPlayer, 'bottom')}
+
+            {/* Dek Bawah Khusus HP: Riwayat Ringkas + Kontrol Papan */}
+            <div className="lg:hidden max-w-[min(100%,540px)] mx-auto space-y-2.5">
+              <div className="bg-[#fffefa] rounded-xl border border-[#dfdfd5] px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 py-0.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#53635a] shrink-0">
+                    Langkah:
+                  </span>
+                  {recentMoves.length === 0 ? (
+                    <span className="text-xs text-[#67756d] italic whitespace-nowrap">
+                      Belum ada langkah
+                    </span>
+                  ) : (
+                    recentMoves.map((mv) => (
+                      <span
+                        key={`${mv.moveNumber}-${mv.notation}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#dfdfd5] bg-[#faf9f4] px-2 py-0.5 text-[11px] font-mono font-bold text-[#182621] shrink-0"
+                      >
+                        <span className="text-[#67756d]">{mv.moveNumber}.</span>
+                        {mv.notation}
+                      </span>
+                    ))
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileInfo(true)}
+                  className="text-[11px] font-bold text-[#214a3f] hover:underline shrink-0"
+                >
+                  Semua
+                </button>
+              </div>
+
+              {controlsNode}
+            </div>
           </div>
 
           <aside className="hidden lg:block">{sidePanel}</aside>
@@ -937,17 +1026,17 @@ export function CheckersApp({
           onClick={() => setShowMobileInfo(false)}
         >
           <div
-            className="w-full max-h-[82dvh] flex flex-col rounded-t-2xl bg-[#F4F6FA] border-t border-slate-200 shadow-xl overflow-hidden"
+            className="w-full max-h-[82dvh] flex flex-col rounded-t-2xl bg-[#f8f7f2] border-t border-[#dfdfd5] shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#183B56]">
+            <div className="shrink-0 bg-[#fffefa] border-b border-[#dfdfd5] px-4 py-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#182621]">
                 Info, Tema & Riwayat
               </h2>
               <button
                 type="button"
                 onClick={() => setShowMobileInfo(false)}
-                className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-[#183B56]"
+                className="text-xs font-semibold px-2.5 py-1 rounded bg-[#e9eee7] text-[#214a3f]"
               >
                 Tutup
               </button>

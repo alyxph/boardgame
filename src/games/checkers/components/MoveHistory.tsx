@@ -6,27 +6,27 @@ interface MoveHistoryProps {
 
 export function MoveHistory({ history }: MoveHistoryProps) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2">
+    <div className="bg-[#fffefa] rounded-xl border border-[#dfdfd5] p-3.5 space-y-2 shadow-xs">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-bold uppercase tracking-wide text-[#183B56]">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-[#182621]">
           Riwayat Langkah
         </h2>
-        <span className="text-[11px] font-semibold text-slate-500">
+        <span className="text-[11px] font-semibold text-[#53635a]">
           {history.length} giliran
         </span>
       </div>
 
       {history.length === 0 ? (
-        <p className="text-xs text-slate-400 italic">Belum ada langkah.</p>
+        <p className="text-xs text-[#67756d] italic">Belum ada langkah.</p>
       ) : (
         <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
           {[...history].reverse().map((item) => (
             <div
               key={`${item.moveNumber}-${item.notation}`}
-              className="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-0"
+              className="flex items-center justify-between gap-2 text-xs py-1 border-b border-[#efeee6] last:border-0"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[11px] font-mono text-slate-400 w-6 shrink-0">
+                <span className="text-[11px] font-mono text-[#67756d] w-6 shrink-0">
                   {item.moveNumber}.
                 </span>
                 <span
@@ -37,7 +37,7 @@ export function MoveHistory({ history }: MoveHistoryProps) {
                       : 'bg-white border-slate-400'
                   }`}
                 />
-                <span className="font-mono font-bold text-[#183B56] truncate">
+                <span className="font-mono font-bold text-[#182621] truncate">
                   {item.notation}
                 </span>
               </div>

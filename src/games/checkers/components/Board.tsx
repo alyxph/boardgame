@@ -222,7 +222,7 @@ export function Board({
     >
       {/* Label kolom atas */}
       <div
-        className="grid pl-5 sm:pl-6 pb-1"
+        className="grid px-5 sm:px-6 pb-1"
         style={{
           gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`,
           color: palette.coordText,
@@ -400,11 +400,29 @@ export function Board({
             }),
           )}
         </div>
+
+        {/* Label baris kanan */}
+        <div
+          className="grid pl-1.5 sm:pl-2 w-5 sm:w-6 shrink-0"
+          style={{
+            gridTemplateRows: `repeat(${size}, minmax(0, 1fr))`,
+            color: palette.coordText,
+          }}
+        >
+          {rowIndices.map((r) => (
+            <span
+              key={`right-${r}`}
+              className="flex items-center justify-center text-[10px] sm:text-[11px] font-bold opacity-80"
+            >
+              {size - r}
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* Label kolom bawah */}
       <div
-        className="grid pl-5 sm:pl-6 pt-1"
+        className="grid px-5 sm:px-6 pt-1"
         style={{
           gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`,
           color: palette.coordText,

@@ -37,9 +37,9 @@ export function Controls({
   );
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3">
+    <div className="bg-[#fffefa] rounded-xl border border-[#dfdfd5] p-3 space-y-2.5 shadow-xs">
       <div>
-        <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+        <span className="block text-[11px] font-bold uppercase tracking-wide text-[#53635a] mb-1.5">
           Tema Papan
         </span>
         <div className="grid grid-cols-3 gap-1.5">
@@ -51,8 +51,8 @@ export function Controls({
               className={[
                 'py-1.5 px-2 rounded-lg text-xs font-bold border transition-colors',
                 theme === t
-                  ? 'bg-[#183B56] border-[#183B56] text-white'
-                  : 'bg-slate-50 border-slate-200 text-[#183B56] hover:bg-slate-100',
+                  ? 'bg-[#e6f1e8] border-[#3d6b57] text-[#193e30]'
+                  : 'bg-[#faf9f4] border-[#dfdfd5] text-[#182621] hover:bg-[#eff3ec]',
               ].join(' ')}
             >
               {THEME_LABELS[t]}
@@ -92,12 +92,12 @@ export function Controls({
       )}
 
       {isPlaying && (
-        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#dfdfd5]">
           <button
             type="button"
             disabled={Boolean(state.drawOffer)}
             onClick={onOfferDraw}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-[#183B56] text-xs font-bold"
+            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#cbd5cd] bg-[#faf9f4] hover:bg-[#eaf1eb] disabled:opacity-50 text-[#214a3f] text-xs font-bold"
           >
             Tawarkan Seri
           </button>
@@ -117,7 +117,7 @@ export function Controls({
               <button
                 type="button"
                 onClick={() => setConfirmResign(false)}
-                className="min-h-[38px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold"
+                className="min-h-[38px] px-2 py-1.5 rounded-lg border border-[#cbd5cd] bg-[#fffefa] text-[#182621] text-xs font-bold"
               >
                 Batal
               </button>
