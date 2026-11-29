@@ -1,6 +1,6 @@
 export type GameCue =
   | 'pawn' | 'wall' | 'chip' | 'remove' | 'card' | 'paper' | 'tile' | 'draw' | 'pass'
-  | 'question' | 'yes' | 'no' | 'start' | 'win' | 'end';
+  | 'question' | 'yes' | 'no' | 'sequence_ally' | 'sequence_enemy' | 'start' | 'win' | 'end';
 
 const preferenceKey = 'meja-main-game-sound';
 
@@ -83,6 +83,8 @@ const notes = {
   question: { pitches: [622, 740], duration: .09, interval: .065, level: .085 },
   yes: { pitches: [659, 880], duration: .11, interval: .07, level: .09 },
   no: { pitches: [587, 440], duration: .10, interval: .07, level: .09 },
+  sequence_ally: { pitches: [587, 740, 880, 1175], duration: .17, interval: .065, level: .12 },
+  sequence_enemy: { pitches: [523, 466, 392], duration: .15, interval: .08, level: .11 },
   start: { pitches: [392, 523, 659], duration: .14, interval: .08, level: .11 },
   win: { pitches: [523, 659, 784, 1047], duration: .24, interval: .085, level: .12 },
   end: { pitches: [587, 494, 392], duration: .18, interval: .105, level: .095 },

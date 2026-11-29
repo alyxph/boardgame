@@ -15,9 +15,14 @@ export function getSequenceCues(previous: SanitizedGameState | null, next: Sanit
     const effects = { place: 'chip', remove: 'remove', exchange_dead: 'card', pass: 'pass' } as const;
     cues.push(effects[next.lastMove.action]);
   }
+  const myTeam = next.players.find((player) => player.id === next.myPlayerId)?.team;
+  if (next.phase === 'playing' && next.sequences.length > previous.sequences.length) {
+    const prevAllyCount = previous.sequences.filter((s) => s.team === myTeam).length;
+    const nextAllyCount = next.sequences.filter((s) => s.team === myTeam).length;
+    cues.push(nextAllyCount > prevAllyCount ? 'sequence_ally' : 'sequence_enemy');
+  }
   if (previous.phase === 'playing' && next.phase === 'finished') {
-    const team = next.players.find((player) => player.id === next.myPlayerId)?.team;
-    cues.push(next.winnerTeam && next.winnerTeam === team ? 'win' : 'end');
+    cues.push(next.winnerTeam && next.winnerTeam === myTeam ? 'win' : 'end');
   }
   return cues;
 }
