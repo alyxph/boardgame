@@ -32,8 +32,8 @@ interface PlayerHandProps {
 }
 
 const TEAM_ACCENT: Record<TeamColor, { dot: string; topBorder: string }> = {
-  blue: { dot: 'bg-[#1D63DC]', topBorder: 'border-t-2 border-t-[#1D63DC]' },
-  green: { dot: 'bg-[#15803D]', topBorder: 'border-t-2 border-t-[#15803D]' },
+  blue: { dot: 'bg-[#1E40AF]', topBorder: 'border-t-2 border-t-[#1E40AF]' },
+  green: { dot: 'bg-[#16A34A]', topBorder: 'border-t-2 border-t-[#16A34A]' },
   red: { dot: 'bg-[#DC2626]', topBorder: 'border-t-2 border-t-[#DC2626]' },
 };
 

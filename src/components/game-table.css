@@ -9,6 +9,15 @@
   background: var(--table-surface);
 }
 
+.game-table[data-game='sequence'] {
+  --table-top: #1E293B;
+  --table-accent: #CBD5E1;
+  --table-ink: #1E293B;
+  --table-surface: #F1F5F9;
+  --table-panel: #FFFFFF;
+  --table-line: #CBD5E1;
+}
+
 .game-table[data-game='domino'] {
   --table-top: #382b23;
   --table-accent: #efbf7c;
@@ -185,15 +194,21 @@ button.game-room-code:hover { color: var(--table-accent, #e9bb82); }
   box-shadow: 0 8px 22px #1a382a30;
 }
 
+.sequence-board-frame {
+  background: #1E293B;
+  border-color: #0F172A;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16);
+}
+
 .sequence-board-fit .sequence-board [role='grid'] { min-height: 0; }
 
 @media (max-width: 63.999rem) {
   .sequence-board-fit { container-type: size; }
   .sequence-board-fit .sequence-board {
-    width: min(100%, 41.25rem, 91cqh);
+    width: min(100%, 41.25rem, 96cqh);
     height: auto;
     max-height: none;
-    aspect-ratio: 10 / 11;
+    aspect-ratio: 1 / 1;
   }
 }
 

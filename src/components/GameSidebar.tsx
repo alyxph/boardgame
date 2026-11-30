@@ -8,14 +8,14 @@ interface GameSidebarProps {
 }
 
 const TEAM_DOT: Record<TeamColor, string> = {
-  blue: 'bg-[#1D63DC]',
-  green: 'bg-[#15803D]',
+  blue: 'bg-[#1E40AF]',
+  green: 'bg-[#16A34A]',
   red: 'bg-[#DC2626]',
 };
 
 const TEAM_BAR: Record<TeamColor, string> = {
-  blue: 'border-l-[#1D63DC]',
-  green: 'border-l-[#15803D]',
+  blue: 'border-l-[#1E40AF]',
+  green: 'border-l-[#16A34A]',
   red: 'border-l-[#DC2626]',
 };
 

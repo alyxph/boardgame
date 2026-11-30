@@ -35,8 +35,8 @@ import { GameSidebar } from '../../components/GameSidebar';
 import { GameOverModal } from '../../components/GameOverModal';
 
 const VICTORY_BANNER_STYLE: Record<TeamColor, string> = {
-  blue: 'bg-[#1D63DC] border-[#0F3F96] text-white',
-  green: 'bg-[#15803D] border-[#0B5226] text-white',
+  blue: 'bg-[#1E40AF] border-[#1E3A8A] text-white',
+  green: 'bg-[#16A34A] border-[#15803D] text-white',
   red: 'bg-[#DC2626] border-[#991B1B] text-white',
 };
 
@@ -582,6 +582,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
             >
               <GameBoard
                 board={gameState.board}
+                sequences={gameState.sequences}
                 validTargets={validTargets}
                 highlightMode={highlightMode}
                 lastMove={gameState.lastMove}

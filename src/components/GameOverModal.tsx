@@ -10,14 +10,14 @@ interface GameOverModalProps {
 }
 
 const WINNER_BADGE: Record<TeamColor, string> = {
-  blue: 'bg-[#1D63DC] text-white',
-  green: 'bg-[#15803D] text-white',
+  blue: 'bg-[#1E40AF] text-white',
+  green: 'bg-[#16A34A] text-white',
   red: 'bg-[#DC2626] text-white',
 };
 
 const TEAM_DOT: Record<TeamColor, string> = {
-  blue: 'bg-[#1D63DC]',
-  green: 'bg-[#15803D]',
+  blue: 'bg-[#1E40AF]',
+  green: 'bg-[#16A34A]',
   red: 'bg-[#DC2626]',
 };
 
