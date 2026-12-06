@@ -8,7 +8,9 @@ export type GameKind =
   | 'quoridor'
   | 'tacta'
   | 'trivia'
-  | 'checkers';
+  | 'checkers'
+  | 'uno'
+  | 'monopoly';
 
 export interface SavedClientSession {
   role: 'client';

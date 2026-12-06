@@ -57,3 +57,285 @@
 .tacta-deck-nudge {
   animation: tacta-deck-nudge 180ms ease-in-out;
 }
+
+@keyframes mnp-token-hop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-6px) scale(1.22);
+  }
+  100% {
+    transform: translateY(0) scale(1.05);
+  }
+}
+
+@keyframes mnp-dice-tumble {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(-2px, -5px, 0) rotate(-14deg);
+  }
+  50% {
+    transform: translate3d(2px, 1px, 0) rotate(12deg);
+  }
+  75% {
+    transform: translate3d(-1px, -3px, 0) rotate(-7deg);
+  }
+}
+
+@keyframes mnp-dice-land {
+  0% {
+    opacity: 0.75;
+    transform: translate3d(0, -4px, 0) scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mnp-result-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes uno-card-drop {
+  0% {
+    opacity: 0.55;
+    transform: translate3d(0, -14px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mnp-stage-iso {
+  perspective: 1200px;
+  perspective-origin: 50% 48%;
+}
+
+.mnp-board-iso {
+  transform: rotateX(46deg) rotateZ(45deg);
+  transform-style: preserve-3d;
+  box-shadow:
+    10px 10px 0 #c08a1d,
+    16px 16px 0 #7b530b,
+    26px 26px 38px rgba(15, 23, 42, 0.38);
+}
+
+.mnp-preserve-3d {
+  transform-style: preserve-3d;
+}
+
+@keyframes mnp-dice-drop-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, -175px, 0) scale(1.48) rotate(-32deg);
+  }
+  52% {
+    opacity: 1;
+    transform: translate3d(-4px, 6px, 0) scale(0.96) rotate(8deg);
+  }
+  74% {
+    transform: translate3d(-2px, -16px, 0) scale(1.06) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mnp-dice-drop-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, -195px, 0) scale(1.48) rotate(32deg);
+  }
+  56% {
+    opacity: 1;
+    transform: translate3d(4px, 6px, 0) scale(0.96) rotate(-8deg);
+  }
+  78% {
+    transform: translate3d(2px, -14px, 0) scale(1.05) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mnp-dice-shadow-drop {
+  0% {
+    opacity: 0.1;
+    transform: scale(0.45);
+  }
+  55% {
+    opacity: 0.52;
+    transform: scale(1.08);
+  }
+  78% {
+    opacity: 0.3;
+    transform: scale(0.84);
+  }
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+}
+
+.mnp-token-hop {
+  animation: mnp-token-hop 110ms ease-out;
+}
+
+.mnp-dice-tumble {
+  animation: mnp-dice-tumble 220ms linear infinite;
+}
+
+.mnp-dice-drop-left {
+  animation: mnp-dice-drop-left 440ms cubic-bezier(0.22, 0.85, 0.36, 1) forwards;
+}
+
+.mnp-dice-drop-right {
+  animation: mnp-dice-drop-right 470ms cubic-bezier(0.22, 0.85, 0.36, 1) forwards;
+}
+
+.mnp-dice-shadow-drop {
+  animation: mnp-dice-shadow-drop 460ms ease-out forwards;
+}
+
+@keyframes mnp-pawn-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.mnp-pawn-bob {
+  animation: mnp-pawn-bob 150ms ease-out infinite;
+}
+
+.mnp-pawn-stand {
+  transition: left 130ms ease-out, top 130ms ease-out, transform 130ms ease-out;
+}
+
+.mnp-dice-land {
+  animation: mnp-dice-land 180ms ease-out;
+}
+
+.mnp-result-pop {
+  animation: mnp-result-pop 180ms ease-out;
+}
+
+.uno-card-drop {
+  animation: uno-card-drop 190ms ease-out;
+}
+
+@keyframes table-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  50% {
+    transform: translate3d(4px, 0, 0);
+  }
+  75% {
+    transform: translate3d(-3px, 0, 0);
+  }
+}
+
+@keyframes banner-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.7);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.95);
+  }
+}
+
+@keyframes float-up-fade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, -14px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -22px, 0) scale(0.96);
+  }
+}
+
+@keyframes card-shake-nope {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  60% {
+    transform: translate3d(5px, 0, 0);
+  }
+}
+
+@keyframes card-flip-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.table-shake {
+  animation: table-shake 260ms ease-in-out;
+}
+
+.banner-burst {
+  animation: banner-burst 950ms ease-out forwards;
+}
+
+.float-up-fade {
+  animation: float-up-fade 1150ms ease-out forwards;
+}
+
+.card-shake-nope {
+  animation: card-shake-nope 240ms ease-in-out;
+}
+
+.card-flip-in {
+  animation: card-flip-in 160ms ease-out;
+}

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 350" fill="none">
+  <defs>
+    <radialGradient id="mnp-bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0%" stop-color="#224E3F"/>
+      <stop offset="65%" stop-color="#14352A"/>
+      <stop offset="100%" stop-color="#0C221B"/>
+    </radialGradient>
+    <filter id="mnp-shadow" x="-15%" y="-15%" width="135%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#06120E" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <rect width="640" height="350" fill="url(#mnp-bg)"/>
+
+  <!-- Stylized Monopoli board corner & property strip -->
+  <g transform="translate(320 178) rotate(-8) translate(-185 -115)" filter="url(#mnp-shadow)">
+    <rect width="370" height="230" rx="14" fill="#EAF4EC" stroke="#0F2920" stroke-width="4"/>
+
+    <!-- Top property strip -->
+    <rect x="8" y="8" width="70" height="72" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2"/>
+    <text x="43" y="42" text-anchor="middle" fill="#14352A" font-family="Arial, sans-serif" font-weight="900" font-size="13">START</text>
+    <path d="M22 56h38m-8-6 8 6-8 6" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <g transform="translate(84 8)">
+      <rect width="64" height="72" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2"/>
+      <rect width="64" height="18" rx="4" fill="#DC2626"/>
+      <rect x="11" y="5" width="11" height="8" rx="1.5" fill="#22C55E" stroke="#14532D" stroke-width="1"/>
+      <rect x="26" y="5" width="11" height="8" rx="1.5" fill="#22C55E" stroke="#14532D" stroke-width="1"/>
+      <text x="32" y="43" text-anchor="middle" fill="#1E293B" font-family="Arial, sans-serif" font-weight="800" font-size="11">UBUD</text>
+      <text x="32" y="61" text-anchor="middle" fill="#475569" font-family="Arial, sans-serif" font-weight="700" font-size="11">$220</text>
+    </g>
+
+    <g transform="translate(154 8)">
+      <rect width="64" height="72" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2"/>
+      <rect width="64" height="18" rx="4" fill="#EAB308"/>
+      <rect x="24" y="4" width="16" height="10" rx="2" fill="#EF4444" stroke="#7F1D1D" stroke-width="1.2"/>
+      <text x="32" y="43" text-anchor="middle" fill="#1E293B" font-family="Arial, sans-serif" font-weight="800" font-size="11">BALI</text>
+      <text x="32" y="61" text-anchor="middle" fill="#475569" font-family="Arial, sans-serif" font-weight="700" font-size="11">$280</text>
+    </g>
+
+    <g transform="translate(224 8)">
+      <rect width="64" height="72" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2"/>
+      <rect width="64" height="18" rx="4" fill="#16A34A"/>
+      <text x="32" y="43" text-anchor="middle" fill="#1E293B" font-family="Arial, sans-serif" font-weight="800" font-size="11">BANDUNG</text>
+      <text x="32" y="61" text-anchor="middle" fill="#475569" font-family="Arial, sans-serif" font-weight="700" font-size="11">$300</text>
+    </g>
+
+    <g transform="translate(294 8)">
+      <rect width="68" height="72" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2"/>
+      <rect width="68" height="18" rx="4" fill="#1D4ED8"/>
+      <text x="34" y="43" text-anchor="middle" fill="#1E293B" font-family="Arial, sans-serif" font-weight="800" font-size="11">SCBD</text>
+      <text x="34" y="61" text-anchor="middle" fill="#475569" font-family="Arial, sans-serif" font-weight="700" font-size="11">$400</text>
+    </g>
+
+    <!-- Center banner -->
+    <rect x="24" y="96" width="322" height="58" rx="10" fill="#DC2626" stroke="#FFFFFF" stroke-width="3"/>
+    <text x="185" y="135" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-weight="900" font-size="30" letter-spacing="3">MONOPOLI</text>
+
+    <!-- Two dice & Chance card -->
+    <g transform="translate(46 168)">
+      <rect width="42" height="42" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+      <circle cx="13" cy="13" r="3.5" fill="#0F172A"/>
+      <circle cx="29" cy="13" r="3.5" fill="#0F172A"/>
+      <circle cx="21" cy="21" r="3.5" fill="#0F172A"/>
+      <circle cx="13" cy="29" r="3.5" fill="#0F172A"/>
+      <circle cx="29" cy="29" r="3.5" fill="#0F172A"/>
+    </g>
+    <g transform="translate(100 172) rotate(12)">
+      <rect width="40" height="40" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+      <circle cx="12" cy="12" r="3.5" fill="#DC2626"/>
+      <circle cx="28" cy="28" r="3.5" fill="#DC2626"/>
+    </g>
+
+    <!-- Stylized Chance & Banknote -->
+    <g transform="translate(172 168)">
+      <rect width="84" height="44" rx="7" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>
+      <text x="42" y="21" text-anchor="middle" fill="#B45309" font-family="Arial, sans-serif" font-weight="900" font-size="11">KESEMPATAN</text>
+      <text x="42" y="36" text-anchor="middle" fill="#92400E" font-family="Arial, sans-serif" font-weight="800" font-size="12">+$200</text>
+    </g>
+    <g transform="translate(272 168)">
+      <rect width="74" height="44" rx="7" fill="#DCFCE7" stroke="#16A34A" stroke-width="2"/>
+      <text x="37" y="28" text-anchor="middle" fill="#166534" font-family="Arial, sans-serif" font-weight="900" font-size="17">$500</text>
+    </g>
+  </g>
+</svg>

@@ -62,6 +62,24 @@ export const gameCatalog = {
     description: 'Tangkap seluruh bidak lawan dengan lompatan berantai dan Raja Terbang.',
     tone: 'checkers',
   },
+  uno: {
+    title: 'UNO',
+    image: '/images/uno-cover.svg',
+    alt: 'Kipas kartu UNO warna merah, kuning, hijau, biru, dan kartu Wild di atas meja',
+    players: '2–8 pemain',
+    category: 'Kartu keluarga',
+    description: 'Cocokkan warna atau angka, mainkan kartu aksi, dan teriakkan UNO sebelum kartu habis.',
+    tone: 'uno',
+  },
+  monopoly: {
+    title: 'Monopoli',
+    image: '/images/monopoly-cover.svg',
+    alt: 'Papan Monopoli dengan petak kota berwarna, dua dadu, rumah hijau, dan hotel merah',
+    players: '2–6 pemain',
+    category: 'Bisnis & papan',
+    description: 'Beli kota, bangun rumah & hotel, kelola sewa dan tukar aset hingga jadi jutawan terakhir.',
+    tone: 'monopoly',
+  },
 } as const;
 
 export type SelectedGame = keyof typeof gameCatalog;

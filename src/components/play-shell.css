@@ -184,6 +184,8 @@
 .tone-tacta { --tone-bg: #e0f2fe; --tone-ink: #0f4c81; }
 .tone-trivia { --tone-bg: #fee2e2; --tone-ink: #991b1b; }
 .tone-checkers { --tone-bg: #dbeeff; --tone-ink: #124e6b; }
+.tone-uno { --tone-bg: #fef3c7; --tone-ink: #b91c1c; }
+.tone-monopoly { --tone-bg: #dcfce7; --tone-ink: #166534; }
 .play-card-meta span:first-child { padding: .28rem .6rem; border-radius: 5rem; color: var(--tone-ink); background: var(--tone-bg); }
 .play-card h3 { margin-top: .62rem; font-size: 1.5rem; font-weight: 800; letter-spacing: -.05em; }
 .play-card p { flex: 1; margin-block: .3rem 1.15rem; color: var(--play-muted); line-height: 1.5; }

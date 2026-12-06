@@ -8,6 +8,8 @@ import { QuoridorApp } from './games/quoridor/QuoridorApp';
 import { TactaApp } from './games/tacta/TactaApp';
 import { TriviaApp } from './games/trivia/TriviaApp';
 import { CheckersApp } from './games/checkers/CheckersApp';
+import { UnoApp } from './games/uno/UnoApp';
+import { MonopolyApp } from './games/monopoly/MonopolyApp';
 import { normalizeRoomCode } from './network/roomCode';
 import { clearGameSession, loadGameSession } from './network/sessionPersistence';
 
@@ -19,6 +21,8 @@ const gameApps = {
   tacta: TactaApp,
   trivia: TriviaApp,
   checkers: CheckersApp,
+  uno: UnoApp,
+  monopoly: MonopolyApp,
 };
 
 function parseInitialRoute(): {
@@ -35,6 +39,14 @@ function parseInitialRoute(): {
 
   if (gameParam === 'checkers') {
     return { screen: 'checkers', roomCode };
+  }
+
+  if (gameParam === 'uno') {
+    return { screen: 'uno', roomCode };
+  }
+
+  if (gameParam === 'monopoly') {
+    return { screen: 'monopoly', roomCode };
   }
 
   if (gameParam === 'trivia') {
@@ -64,6 +76,12 @@ function parseInitialRoute(): {
   // Jika user tidak sengaja refresh/tutup layar saat masih dalam room, pulihkan game terakhir
   if (loadGameSession('checkers')) {
     return { screen: 'checkers', roomCode: '' };
+  }
+  if (loadGameSession('uno')) {
+    return { screen: 'uno', roomCode: '' };
+  }
+  if (loadGameSession('monopoly')) {
+    return { screen: 'monopoly', roomCode: '' };
   }
   if (loadGameSession('trivia')) {
     return { screen: 'trivia', roomCode: '' };
@@ -100,6 +118,8 @@ export default function App() {
     clearGameSession('tacta');
     clearGameSession('trivia');
     clearGameSession('checkers');
+    clearGameSession('uno');
+    clearGameSession('monopoly');
     setInitialRoomCode('');
     setScreen('home');
     if (typeof window !== 'undefined' && window.location.search) {

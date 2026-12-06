@@ -1,6 +1,8 @@
 export type GameCue =
   | 'pawn' | 'wall' | 'chip' | 'remove' | 'card' | 'paper' | 'tile' | 'draw' | 'pass'
-  | 'question' | 'yes' | 'no' | 'sequence_ally' | 'sequence_enemy' | 'start' | 'win' | 'end';
+  | 'dice' | 'cash' | 'jail'
+  | 'question' | 'yes' | 'no' | 'sequence_ally' | 'sequence_enemy'
+  | 'uno_call' | 'uno_penalty' | 'start' | 'win' | 'end';
 
 const preferenceKey = 'meja-main-game-sound';
 
@@ -77,6 +79,7 @@ const taps = {
   tile: { pitch: 685, decay: .09, texture: 2300, force: .55 },
   draw: { pitch: 250, decay: .042, texture: 1210, force: .25 },
   pass: { pitch: 215, decay: .055, texture: 680, force: .22 },
+  dice: { pitch: 480, decay: .05, texture: 2100, force: .38 },
 } satisfies Partial<Record<GameCue, Resonance & { texture: number; force: number }>>;
 
 const notes = {
@@ -85,6 +88,10 @@ const notes = {
   no: { pitches: [587, 440], duration: .10, interval: .07, level: .09 },
   sequence_ally: { pitches: [587, 740, 880, 1175], duration: .17, interval: .065, level: .12 },
   sequence_enemy: { pitches: [523, 466, 392], duration: .15, interval: .08, level: .11 },
+  uno_call: { pitches: [659, 880, 1047], duration: .14, interval: .055, level: .12 },
+  uno_penalty: { pitches: [440, 370, 311], duration: .14, interval: .075, level: .11 },
+  cash: { pitches: [659, 988], duration: .12, interval: .055, level: .10 },
+  jail: { pitches: [330, 294, 247], duration: .16, interval: .085, level: .11 },
   start: { pitches: [392, 523, 659], duration: .14, interval: .08, level: .11 },
   win: { pitches: [523, 659, 784, 1047], duration: .24, interval: .085, level: .12 },
   end: { pitches: [587, 494, 392], duration: .18, interval: .105, level: .095 },

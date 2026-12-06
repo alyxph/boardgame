@@ -173,4 +173,50 @@ export const gameGuides: Record<SelectedGame, GameGuide> = {
       },
     ],
   },
+  uno: {
+    name: 'UNO',
+    objective: 'Habiskan seluruh kartu di tangan lebih dulu! Dalam mode 1 Ronde Cepat, pemain pertama yang habis kartunya langsung menang. Dalam mode Target 500 Poin, pemenang ronde meraih poin dari sisa kartu lawan hingga mencapai 500 poin.',
+    sections: [
+      {
+        title: 'Cara bermain & kartu aksi',
+        ordered: true,
+        items: [
+          { label: 'Cocokkan warna, angka, atau simbol.', text: 'Mainkan 1 kartu yang sama warna, angka, atau aksinya dengan kartu teratas di meja — atau keluarkan kartu Wild.' },
+          { label: 'Kartu Aksi.', text: 'Skip melewati 1 pemain, Reverse membalik arah putaran (di 2 pemain bertindak seperti Skip), +2 membuat lawan berikut menarik 2 kartu, Wild memilih warna bebas, dan Wild +4 memilih warna sekaligus penalti +4.' },
+          { label: 'Opsi Tumpuk +2 / +4.', text: 'Jika aktif di lobi, pemain yang terkena +2 boleh membalas dengan +2 lain (dan Wild +4 dengan Wild +4) untuk meneruskan akumulasi penalti ke pemain berikutnya.' },
+          { label: 'Ambil kartu jika buntu.', text: 'Ambil 1 kartu dari dek. Jika kartu baru itu cocok, Anda boleh langsung memainkannya di giliran yang sama atau menekan Lewati.' },
+        ],
+      },
+      {
+        title: 'Tombol UNO! & Tangkap +2!',
+        items: [
+          { label: 'Teriak UNO! saat kartu tersisa 2 atau 1.', text: 'Tekan tombol UNO! sebelum memainkan kartu kedua terakhir (atau segera setelah kartu tinggal 1) agar aman dari hukuman.' },
+          { label: 'Tangkap pemain yang lupa.', text: 'Jika ada pemain tersisa 1 kartu tanpa menekan UNO!, pemain lain dapat menekan Tangkap +2! sebelum giliran berikutnya berjalan agar dia terkena penalti 2 kartu.' },
+        ],
+      },
+    ],
+  },
+  monopoly: {
+    name: 'Monopoli',
+    objective: 'Jadilah pemain terakhir yang bertahan tanpa bangkrut, atau miliki kekayaan bersih tertinggi jika batas 25 ronde diaktifkan.',
+    sections: [
+      {
+        title: 'Alur giliran & dadu kembar',
+        ordered: true,
+        items: [
+          { label: 'Lempar dua dadu.', text: 'Setiap melewati petak START Anda menerima gaji $200. Jika mendapat angka dadu kembar, Anda boleh melempar lagi setelah menyelesaikan langkah.' },
+          { label: 'Waspada 3× kembar.', text: 'Mendapat dadu kembar tiga kali berturut-turut dalam satu giliran membuat Anda langsung masuk Penjara.' },
+          { label: 'Beli atau lelang properti.', text: 'Saat mendarat di kota, stasiun, atau utilitas tak bertuan, Anda dapat membelinya. Jika dilewati saat opsi Lelang aktif, properti langsung dilelang ke semua pemain.' },
+        ],
+      },
+      {
+        title: 'Bangun rumah, gadai, & tukar aset',
+        items: [
+          { label: 'Monopoli warna = 2× sewa & bangun rumah.', text: 'Setelah menguasai seluruh kota dalam satu grup warna tanpa gadai, sewa tanah kosong menjadi 2× lipat dan Anda bisa membangun rumah hingga Hotel secara merata.' },
+          { label: 'Gadai & lunasi utang.', text: 'Butuh uang cepat untuk bayar sewa atau pajak? Buka menu Kelola Properti untuk menjual bangunan (50%) atau menggadaikan properti (50% harga).' },
+          { label: 'Keluar dari Penjara.', text: 'Gunakan Kartu Bebas Penjara, bayar denda $50, atau coba lempar dadu kembar (maksimal 3 percobaan).' },
+        ],
+      },
+    ],
+  },
 };

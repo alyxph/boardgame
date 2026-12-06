@@ -342,6 +342,17 @@ export interface RelayHostCallbacks {
  * Channel Relay untuk Host: terhubung ke seluruh broker WSS publik secara paralel
  * sehingga klien dari jaringan mana pun selalu menemukan Host di broker yang sama.
  */
+export type RelayGameKind =
+  | 'sequence'
+  | 'guesswho'
+  | 'domino'
+  | 'quoridor'
+  | 'trivia'
+  | 'checkers'
+  | 'tacta'
+  | 'uno'
+  | 'monopoly';
+
 export class RelayHostChannel {
   private game: string;
   private roomCode: string;
@@ -352,7 +363,7 @@ export class RelayHostChannel {
   private closed = false;
   private readyFired = false;
 
-  constructor(game: 'sequence' | 'guesswho' | 'domino' | 'quoridor' | 'trivia' | 'checkers' | 'tacta', roomCode: string, callbacks: RelayHostCallbacks) {
+  constructor(game: RelayGameKind, roomCode: string, callbacks: RelayHostCallbacks) {
     this.game = game;
     this.roomCode = roomCode;
     this.callbacks = callbacks;
@@ -494,7 +505,7 @@ export class RelayClientChannel {
   private closed = false;
 
   constructor(
-    game: 'sequence' | 'guesswho' | 'domino' | 'quoridor' | 'trivia' | 'checkers' | 'tacta',
+    game: RelayGameKind,
     roomCode: string,
     callbacks: RelayClientCallbacks,
   ) {

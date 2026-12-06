@@ -42,6 +42,24 @@
   --table-line: #d4dfe5;
 }
 
+.game-table[data-game='uno'] {
+  --table-top: #1E293B;
+  --table-accent: #FACC15;
+  --table-ink: #1E293B;
+  --table-surface: #F1F5F9;
+  --table-panel: #FFFFFF;
+  --table-line: #CBD5E1;
+}
+
+.game-table[data-game='monopoly'] {
+  --table-top: #14352A;
+  --table-accent: #FBBF24;
+  --table-ink: #14352A;
+  --table-surface: #EEF4F0;
+  --table-panel: #FFFFFF;
+  --table-line: #CBD8D0;
+}
+
 .game-header {
   position: relative;
   z-index: 30;
