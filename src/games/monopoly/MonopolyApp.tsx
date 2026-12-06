@@ -920,6 +920,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
   const myPlayer = gameState.players.find((p) => p.id === myId) ?? null;
   const isMyTurn = gameState.phase === 'playing' && activePlayer?.id === myId;
   const isAnimatingMove = dicePhase !== 'idle';
+  const showRollCta = isMyTurn && gameState.turnStage === 'await_roll' && !isAnimatingMove;
   const handleSelectTile = (tileIndex: number) => {
     if (
       isMyTurn &&
@@ -1005,7 +1006,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
 
       <main className="flex-1 w-full max-w-[1040px] mx-auto px-1 sm:px-3 py-1 sm:py-1.5 flex flex-col gap-1.5">
         {/* Papan Monopoli & Skor Kas Ringkas */}
-        <div className="min-w-0 space-y-1.5">
+        <div className="min-w-0 flex flex-1 flex-col gap-1.5">
           {/* Bar Skor Kas Semua Pemain (Selalu Terlihat di Atas Papan) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
             {gameState.players.map((p) => {
@@ -1115,7 +1116,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
             boardShake={boardShake}
             activeEmotes={activeEmotes}
             onSelectTile={handleSelectTile}
-            onRollDice={dispatchRoll}
+            showRollCta={showRollCta}
             onDrawCard={dispatchDrawCard}
             onBuyProperty={dispatchBuy}
             onDeclineProperty={dispatchDecline}
@@ -1164,6 +1165,18 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
               </div>
             </div>
           )}
+          {/* Tombol Utama Lempar Dadu */}
+          {showRollCta && (
+            <button
+              type="button"
+              onClick={dispatchRoll}
+              className="mnp-roll self-center mb-1 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:translate-y-0.5 text-slate-950 font-black text-sm sm:text-base border-2 border-yellow-100 shadow-[0_5px_0_#b45309,0_12px_24px_rgba(15,23,42,0.45)] transition cursor-pointer"
+            >
+              <span>🎲</span>
+              <span>LEMPAR DADU<span className="mnp-key-hint"> (Spasi)</span></span>
+            </button>
+          )}
+
           {/* Bar Aksi Ringkas 1 Baris di Bawah Papan */}
           <div className="grid grid-cols-3 gap-1.5">
             <button

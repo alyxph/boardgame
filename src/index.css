@@ -137,6 +137,143 @@
   transform-style: preserve-3d;
 }
 
+@media (max-width: 639px) and (orientation: portrait) {
+  .mnp-flat {
+    flex: none;
+  }
+
+  .mnp-flat .mnp-toolbar {
+    position: relative;
+    inset: auto;
+    padding: 0.3rem;
+  }
+
+  .mnp-flat-stage {
+    aspect-ratio: 1 / 1.08;
+    min-height: 24.5rem;
+    padding: 0;
+  }
+
+  .mnp-flat-board {
+    --mnp-col-edge: clamp(49px, 14%, 70px);
+    --mnp-row-edge: max(50px, 12%);
+    position: absolute;
+    inset: 0 2px 4px;
+    width: auto;
+    max-width: none;
+    aspect-ratio: auto;
+  }
+
+  .mnp-flat .mnp-tile-content {
+    min-width: 0;
+    padding: 0;
+  }
+
+  .mnp-flat button[data-side] {
+    padding: 1px 1px 2px;
+  }
+
+  .mnp-flat .mnp-group-strip {
+    height: 3px;
+  }
+
+  .mnp-flat .mnp-owner-strip {
+    height: 2px;
+  }
+
+  .mnp-roll {
+    padding-inline: 0.75rem;
+  }
+
+  .mnp-roll .mnp-key-hint {
+    display: none;
+  }
+
+  .mnp-flat .mnp-tile-name {
+    display: block;
+    max-width: 100%;
+    font-size: 8px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+
+  .mnp-flat :is([data-side='left'], [data-side='right']) .mnp-tile-content {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: center;
+    column-gap: 2px;
+  }
+
+  .mnp-flat :is([data-side='left'], [data-side='right']) .mnp-tile-name {
+    order: -1;
+    width: 100%;
+    font-size: 9px;
+  }
+
+  .mnp-flat :is([data-side='left'], [data-side='right']) .mnp-tile-content > span {
+    margin-block: 0;
+  }
+
+  .mnp-flat .mnp-tile-price {
+    font-size: 8px;
+    line-height: 1;
+    margin-top: 1px;
+  }
+
+  /* Leave the center of an occupied tile free for its markers. */
+  .mnp-flat button[data-has-marker='true'] .mnp-tile-content {
+    position: absolute;
+    inset: 2px 1px;
+    flex-flow: column nowrap;
+    justify-content: space-between;
+  }
+
+  .mnp-flat button[data-has-marker='true']:has(.mnp-group-strip) .mnp-tile-content {
+    top: 4px;
+  }
+
+  .mnp-flat button[data-has-marker='true'] .mnp-tile-icon {
+    display: none;
+  }
+
+  .mnp-flat [data-shared-tile='true'] {
+    --mnp-marker-x: calc(-50% + var(--mnp-marker-gap));
+  }
+
+  .mnp-flat .mnp-building {
+    --mnp-marker-gap: -4px;
+    --mnp-building-transform: translate(var(--mnp-marker-x, -50%), -50%);
+  }
+
+  .mnp-flat .mnp-building svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .mnp-flat .mnp-pawn {
+    --mnp-marker-gap: 4px;
+    --mnp-pawn-spread: 0.45;
+    --mnp-pawn-origin: center;
+    --mnp-pawn-transform: translate(var(--mnp-marker-x, -50%), -50%);
+  }
+
+  .mnp-flat .mnp-pawn-head {
+    width: 11px;
+    height: 11px;
+    border-width: 1px;
+    font-size: 7px;
+  }
+
+  .mnp-flat .mnp-pawn-base {
+    display: none;
+  }
+
+  .mnp-flat .mnp-pawn-halo {
+    width: 11px;
+    height: 5px;
+  }
+}
+
 @keyframes mnp-dice-drop-left {
   0% {
     opacity: 0;

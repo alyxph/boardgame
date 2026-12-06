@@ -32,7 +32,7 @@ export interface MonopolyBoardProps {
   boardShake: boolean;
   activeEmotes: MonopolyEmoteEvent[];
   onSelectTile: (tileIndex: number) => void;
-  onRollDice: () => void;
+  showRollCta: boolean;
   onDrawCard: () => void;
   onBuyProperty: (buildLevel?: number) => void;
   onDeclineProperty: () => void;
@@ -49,10 +49,11 @@ export interface MonopolyBoardProps {
 
 const TOTAL_GRID_UNITS = 11.84;
 
-function getTrackCenterPercent(pos1Based: number): number {
-  if (pos1Based === 1) return (0.71 / TOTAL_GRID_UNITS) * 100;
-  if (pos1Based === 11) return ((1.42 + 9 + 0.71) / TOTAL_GRID_UNITS) * 100;
-  return ((1.42 + (pos1Based - 2) + 0.5) / TOTAL_GRID_UNITS) * 100;
+function getTrackAnchor(pos1Based: number, axis: 'row' | 'col'): string {
+  const edge = `var(--mnp-${axis}-edge, ${(1.42 / TOTAL_GRID_UNITS) * 100}%)`;
+  if (pos1Based === 1) return `calc(${edge} / 2)`;
+  if (pos1Based === 11) return `calc(100% - ${edge} / 2)`;
+  return `calc(${edge} + (100% - 2 * ${edge}) * ${(pos1Based - 1.5) / 9})`;
 }
 
 function getSpecialTileVisual(tile: BoardTile): { icon: string; badgeBg: string } {
@@ -167,7 +168,7 @@ const Pawn3DFigure: React.FC<{
       {/* Halo pemain aktif */}
       {isActive && (
         <span
-          className="absolute -bottom-0.5 w-8 h-3 rounded-full animate-pulse blur-[1px]"
+          className="mnp-pawn-halo absolute -bottom-0.5 w-8 h-3 rounded-full animate-pulse blur-[1px]"
           style={{
             backgroundColor: '#facc15',
             boxShadow: '0 0 12px rgba(250, 204, 21, 0.9)',
@@ -181,7 +182,7 @@ const Pawn3DFigure: React.FC<{
           }`}
       >
         <div
-          className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white flex items-center justify-center text-sm sm:text-base font-black text-white shadow-md"
+          className="mnp-pawn-head w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white flex items-center justify-center text-sm sm:text-base font-black text-white shadow-md"
           style={{
             background: `linear-gradient(145deg, ${token.bg}, #0f172a 180%)`,
             boxShadow: isActive
@@ -194,10 +195,10 @@ const Pawn3DFigure: React.FC<{
         </div>
         {/* Leher & alas bidak 2.5D */}
         <div
-          className="w-4 h-2.5 -mt-1 rounded-b-lg border-x border-b border-white/80"
+          className="mnp-pawn-base w-4 h-2.5 -mt-1 rounded-b-lg border-x border-b border-white/80"
           style={{ backgroundColor: token.bg }}
         />
-        <div className="w-6 h-1.5 -mt-0.5 rounded-full bg-slate-900/45 border border-white/50" />
+        <div className="mnp-pawn-base w-6 h-1.5 -mt-0.5 rounded-full bg-slate-900/45 border border-white/50" />
       </div>
     </div>
   );
@@ -207,12 +208,13 @@ interface BoardTilesLayerProps {
   gameState: MonopolySanitizedState;
   playerMap: Map<string, MonopolyPlayer>;
   activePlayer: MonopolyPlayer | null;
+  playersByTile: Map<number, MonopolyPlayer[]>;
   selectableFestivalIndices: Set<number>;
   onSelectTile: (tileIndex: number) => void;
 }
 
 const BoardTilesLayer: React.FC<BoardTilesLayerProps> = React.memo(
-  ({ gameState, playerMap, activePlayer, selectableFestivalIndices, onSelectTile }) => {
+  ({ gameState, playerMap, activePlayer, playersByTile, selectableFestivalIndices, onSelectTile }) => {
     const activeLandedIndex = activePlayer?.position ?? -1;
 
     return (
@@ -250,11 +252,13 @@ const BoardTilesLayer: React.FC<BoardTilesLayerProps> = React.memo(
                       : 'bg-[#f8fafc] hover:bg-amber-50/90 border-slate-300/90'
                 }`}
               title={`${tile.name}${tile.price ? ` ($${tile.price})` : ''}`}
+              data-side={pos.side}
+              data-has-marker={Boolean(owner) || playersByTile.has(tile.index)}
             >
               {/* Strip warna grup properti */}
               {groupMeta && (
                 <div
-                  className="w-full h-1.5 sm:h-2.5 shrink-0 rounded-[2px] border-b border-black/15 shadow-inner"
+                  className="mnp-group-strip w-full h-1.5 sm:h-2.5 shrink-0 rounded-[2px] border-b border-black/15 shadow-inner"
                   style={{ backgroundColor: groupMeta.color }}
                 />
               )}
@@ -262,26 +266,26 @@ const BoardTilesLayer: React.FC<BoardTilesLayerProps> = React.memo(
               {/* Indikator pemilik */}
               {ownerColor && (
                 <div
-                  className="absolute inset-x-0 bottom-0 h-1 sm:h-1.5"
+                  className="mnp-owner-strip absolute inset-x-0 bottom-0 h-1 sm:h-1.5"
                   style={{ backgroundColor: ownerColor }}
                 />
               )}
 
               {/* Isi petak (selalu tegak agar mudah dibaca) */}
-              <div className="flex-1 flex flex-col items-center justify-center text-center leading-tight px-0.5">
+              <div className="mnp-tile-content flex-1 flex flex-col items-center justify-center text-center leading-tight px-0.5">
                 {(!groupMeta || isCorner) && (
-                  <span className="text-[10px] sm:text-sm leading-none mb-0.5">
+                  <span className="mnp-tile-icon text-[10px] sm:text-sm leading-none mb-0.5">
                     {visual.icon}
                   </span>
                 )}
                 <span
-                  className={`font-extrabold text-slate-800 tracking-tight break-words line-clamp-2 ${isCorner ? 'text-[8px] sm:text-[10.5px]' : 'text-[7.5px] sm:text-[10px]'
+                  className={`mnp-tile-name font-extrabold text-slate-800 tracking-tight break-words line-clamp-2 ${isCorner ? 'text-[8px] sm:text-[10.5px]' : 'text-[7.5px] sm:text-[10px]'
                     }`}
                 >
                   {tile.shortName}
                 </span>
                 {tile.price && !isCorner && (
-                  <span className="text-[6.5px] sm:text-[8.5px] font-bold text-slate-500 mt-0.5">
+                  <span className="mnp-tile-price text-[6.5px] sm:text-[8.5px] font-bold text-slate-500 mt-0.5">
                     ${tile.price}
                   </span>
                 )}
@@ -315,7 +319,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   boardShake,
   activeEmotes,
   onSelectTile,
-  onRollDice,
+  showRollCta,
   onDrawCard,
   onBuyProperty,
   onDeclineProperty,
@@ -328,7 +332,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   onUseJailCard,
   onPayDebt,
 }) => {
-  const [is25D, setIs25D] = useState(true);
+  const [is25D, setIs25D] = useState(() => !window.matchMedia('(max-width: 639px) and (orientation: portrait)').matches);
 
   const playerMap = useMemo(
     () => new Map(gameState.players.map((p) => [p.id, p])),
@@ -398,9 +402,6 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   const canDrawDeckFromBoard =
     isMyTurn && gameState.turnStage === 'draw_card' && !isAnimatingMove;
 
-  const showRollCta =
-    isMyTurn && gameState.turnStage === 'await_roll' && !isAnimatingMove;
-
   const hasBottomActions =
     (isMyTurn &&
       gameState.turnStage === 'await_roll' &&
@@ -416,7 +417,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
 
   return (
     <div
-      className={`relative isolate z-0 rounded-xl sm:rounded-2xl overflow-hidden border border-sky-900/50 shadow-2xl select-none ${boardShake ? 'table-shake' : ''
+      className={`relative isolate z-0 rounded-xl sm:rounded-2xl overflow-hidden border border-sky-900/50 shadow-2xl select-none ${is25D ? '' : 'mnp-flat'} ${boardShake ? 'table-shake' : ''
         }`}
       style={{
         background:
@@ -439,7 +440,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
       </svg>
 
       {/* Top Bar melayang di pojok atas agar papan lebih besar */}
-      <div className="pointer-events-none absolute top-1.5 inset-x-1.5 z-20 flex items-center justify-between gap-2">
+      <div className="mnp-toolbar pointer-events-none absolute top-1.5 inset-x-1.5 z-20 flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {gameState.freeParkingPool > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/95 text-slate-950 text-[10px] sm:text-[11px] font-black shadow border border-amber-300">
@@ -467,14 +468,14 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
 
       {/* Panggung Utama Papan Monopoli */}
       <div
-        className={`relative w-full flex items-center justify-center ${is25D ? 'aspect-[1.28/1] mnp-stage-iso py-1' : 'pt-7 pb-1 px-0.5 sm:px-2 sm:py-2'
+        className={`relative w-full flex items-center justify-center ${is25D ? 'aspect-[1.28/1] mnp-stage-iso py-1' : 'mnp-flat-stage pt-7 pb-1 px-0.5 sm:px-2 sm:py-2'
           }`}
       >
         {/* Papan Persegi (Diamond 2.5D atau 2D Datar) */}
         <div
           className={`relative aspect-square transition-transform duration-300 ease-out ${is25D
             ? 'w-[69%] mnp-board-iso rounded-xl'
-            : 'w-full max-w-[min(86vh,820px)] rounded-xl shadow-[0_14px_34px_rgba(15,23,42,0.45)]'
+            : 'mnp-flat-board w-full max-w-[min(86vh,820px)] rounded-xl shadow-[0_14px_34px_rgba(15,23,42,0.45)]'
             }`}
           style={{
             background: 'linear-gradient(135deg, #fde68a 0%, #f59e0b 100%)',
@@ -485,14 +486,15 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
           <div
             className="relative w-full h-full grid rounded-lg bg-[#e0f2fe] border-2 border-amber-700/60"
             style={{
-              gridTemplateColumns: '1.42fr repeat(9, 1fr) 1.42fr',
-              gridTemplateRows: '1.42fr repeat(9, 1fr) 1.42fr',
+              gridTemplateColumns: 'var(--mnp-col-edge, 1.42fr) repeat(9, minmax(0, 1fr)) var(--mnp-col-edge, 1.42fr)',
+              gridTemplateRows: 'var(--mnp-row-edge, 1.42fr) repeat(9, 1fr) var(--mnp-row-edge, 1.42fr)',
             }}
           >
             <BoardTilesLayer
               gameState={gameState}
               playerMap={playerMap}
               activePlayer={activePlayer}
+              playersByTile={playersByTile}
               selectableFestivalIndices={selectableFestivalIndices}
               onSelectTile={onSelectTile}
             />
@@ -564,8 +566,6 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                 if (!owner) return null;
 
                 const pos = getBoardGridPosition(tileIndex);
-                const leftPct = getTrackCenterPercent(pos.col);
-                const topPct = getTrackCenterPercent(pos.row);
                 const painterZ = 10 + pos.row + pos.col;
                 const ownerColor =
                   MONOPOLY_TOKENS[owner.tokenIndex % MONOPOLY_TOKENS.length]?.bg ?? '#2563EB';
@@ -574,15 +574,16 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                   <div
                     key={`bld-${tileIndex}`}
                     style={{
-                      left: `${leftPct}%`,
-                      top: `${topPct}%`,
+                      left: getTrackAnchor(pos.col, 'col'),
+                      top: getTrackAnchor(pos.row, 'row'),
                       zIndex: painterZ,
                       transformOrigin: is25D ? '0 0' : '50% 100%',
                       transform: is25D
                         ? 'translate3d(0, 0, 4px) rotateZ(-45deg) rotateX(-46deg) translate(-50%, -90%)'
-                        : 'translate(-50%, -82%)',
+                        : 'var(--mnp-building-transform, translate(-50%, -82%))',
                     }}
-                    className="absolute"
+                    className="mnp-building absolute"
+                    data-shared-tile={playersByTile.has(tileIndex)}
                   >
                     <Building3DSvg
                       houses={ownership.houses}
@@ -602,8 +603,8 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
               {/* Layer 3D Overlay: Bidak Pemain Berdiri */}
               {Array.from(playersByTile.entries()).map(([tileIdx, group]) => {
                 const pos = getBoardGridPosition(tileIdx);
-                const baseLeft = getTrackCenterPercent(pos.col);
-                const baseTop = getTrackCenterPercent(pos.row);
+                const baseLeft = getTrackAnchor(pos.col, 'col');
+                const baseTop = getTrackAnchor(pos.row, 'row');
                 const painterZ = 30 + pos.row + pos.col;
 
                 return group.map((player, slotIdx) => {
@@ -617,16 +618,17 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                   return (
                     <div
                       key={`pawn-${player.id}`}
+                      data-shared-tile={Boolean(gameState.properties[tileIdx])}
                       style={{
-                        left: `${baseLeft + offsetLeft}%`,
-                        top: `${baseTop + offsetTop}%`,
+                        left: `calc(${baseLeft} + var(--mnp-pawn-spread, 1) * ${offsetLeft}%)`,
+                        top: `calc(${baseTop} + var(--mnp-pawn-spread, 1) * ${offsetTop}%)`,
                         zIndex: painterZ + (isActive ? 5 : slotIdx),
-                        transformOrigin: is25D ? '0 0' : '50% 100%',
+                        transformOrigin: is25D ? '0 0' : 'var(--mnp-pawn-origin, 50% 100%)',
                         transform: is25D
                           ? 'translate3d(0, 0, 6px) rotateZ(-45deg) rotateX(-46deg) translate(-50%, -92%)'
-                          : 'translate(-50%, -86%)',
+                          : 'var(--mnp-pawn-transform, translate(-50%, -86%))',
                       }}
-                      className="absolute transition-all duration-150 ease-out"
+                      className="mnp-pawn absolute transition-all duration-150 ease-out"
                     >
                       <Pawn3DFigure
                         player={player}
@@ -710,18 +712,6 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                 </div>
               )}
             </div>
-          )}
-
-          {/* Tombol Utama Lempar Dadu */}
-          {showRollCta && (
-            <button
-              type="button"
-              onClick={onRollDice}
-              className="pointer-events-auto inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:translate-y-0.5 text-slate-950 font-black text-sm sm:text-base border-2 border-yellow-100 shadow-[0_5px_0_#b45309,0_12px_24px_rgba(15,23,42,0.45)] transition cursor-pointer"
-            >
-              <span>🎲</span>
-              <span>LEMPAR DADU (Spasi)</span>
-            </button>
           )}
 
           {/* Info singkat saat bot/lawan atau sedang memilih festival */}
