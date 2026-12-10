@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { GameHeader } from '../../components/GameHeader';
+import { GameResultSplash } from '../../components/GameResultSplash';
 import { ModePicker, PlaySetup, PlayWaitingRoom } from '../../components/PlaySetup';
 import { useGameGuideOnStart } from '../../components/GameGuide';
 import { getGuessCues } from '../../audio/gameSoundCues';
@@ -69,7 +70,6 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
   const [pendingGuessId, setPendingGuessId] = useState<string | null>(null);
   const [pendingUnflipId, setPendingUnflipId] = useState<string | null>(null);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
-  const [showGameOverModal, setShowGameOverModal] = useState(false);
   const [inspectedChar, setInspectedChar] = useState<{
     id: string;
     context: 'select' | 'secret' | 'board';
@@ -186,17 +186,12 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
     };
   }, [initialRoomCode, attachHostInstance, attachClientInstance, suspendForUnload]);
 
-  // Tampilkan banner hasil tebakan di papan selama 2,2 detik sebelum modal akhir terbuka
+  // Bersihkan mode tebak & panel pertanyaan saat permainan selesai
   useEffect(() => {
-    if (gameState?.phase !== 'finished') {
-      setShowGameOverModal(false);
-      return;
-    }
+    if (gameState?.phase !== 'finished') return;
     setGuessMode(false);
     setPendingGuessId(null);
     setShowQuestionSheet(false);
-    const timer = setTimeout(() => setShowGameOverModal(true), 2200);
-    return () => clearTimeout(timer);
   }, [gameState?.phase]);
 
   const startHostSession = useCallback(
@@ -675,7 +670,6 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           room={gameState.vsBot ? 'VS BOT' : gameState.roomCode}
           details={themeMeta.label}
           sticky
-          onBack={handleGoHome}
           onLeave={handleLeaveRoom}
         />
 
@@ -779,7 +773,6 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
         room={gameState.vsBot ? 'VS BOT' : gameState.roomCode}
         details={themeMeta.shortLabel}
         sticky
-        onBack={handleGoHome}
         action={{ icon: 'history', label: `Riwayat (${gameState.history.length})`, onClick: () => setShowHistorySheet(true) }}
         onLeave={handleLeaveRoom}
       />
@@ -839,31 +832,6 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
           </div>
         </div>
       </div>
-
-      {/* Banner pemenang sebelum modal ringkasan */}
-      {gameState.phase === 'finished' && winner && !showGameOverModal && (
-        <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 pt-2">
-          <div
-            role="status"
-            className={`rounded-xl border-2 px-4 py-2.5 shadow-md flex items-center justify-between gap-3 text-white ${didIWin ? 'bg-[#15803D] border-[#0B5226]' : 'bg-[#DC2626] border-[#991B1B]'
-              }`}
-          >
-            <div>
-              <p className="text-sm sm:text-base font-extrabold uppercase">
-                {winner.name} Menang!
-              </p>
-              <p className="text-xs opacity-90">{gameState.winReason}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowGameOverModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-white/20 text-xs font-semibold shrink-0"
-            >
-              Lanjut
-            </button>
-          </div>
-        </div>
-      )}
 
       {!hostClosedInfo &&
         !gameState.vsBot &&
@@ -945,18 +913,9 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       <div className="game-dock guess-dock fixed inset-x-0 bottom-0 z-30 border-t px-3 pt-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom))]">
         <div className="max-w-3xl mx-auto">
           {gameState.phase === 'finished' ? (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-[#183B56] truncate">
-                {gameState.winReason}
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowGameOverModal(true)}
-                className="min-h-[42px] px-4 py-2 rounded-lg bg-[#183B56] text-white text-xs font-semibold shrink-0"
-              >
-                Lihat Hasil
-              </button>
-            </div>
+            <p className="text-xs font-semibold text-[#183B56] truncate">
+              {gameState.winReason || 'Permainan selesai.'}
+            </p>
           ) : isDefenderAnswering && gameState.activeQuestion ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -1305,13 +1264,20 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
       )}
 
       {/* Modal Permainan Selesai (ungkap kedua kartu rahasia) */}
-      {gameState.phase === 'finished' && showGameOverModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+      {gameState.phase === 'finished' && (
+        <GameResultSplash
+          eventKey={`gw-${gameState.winnerPlayerId ?? 'end'}-${gameState.winReason ?? ''}`}
+          outcome={didIWin ? 'victory' : 'defeat'}
+          sublabel="Juara Tebak Siapa"
+          winnerName={winner?.name ?? (didIWin ? 'Anda' : 'Lawan')}
+          badgeText={gameState.winReason || undefined}
         >
-          <div className="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-xl p-6 space-y-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          >
+            <div className="card-flip-in w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-xl p-6 space-y-4">
             <div>
               <span
                 className={`inline-block text-xs font-bold uppercase px-2.5 py-1 rounded text-white ${didIWin ? 'bg-[#15803D]' : 'bg-[#DC2626]'
@@ -1381,6 +1347,7 @@ export function GuessWhoApp({ onBackToHome, initialRoomCode = '' }: GuessWhoAppP
             </div>
           </div>
         </div>
+        </GameResultSplash>
       )}
 
       {/* Modal Detail / Zoom Kartu (Kartu Rahasia maupun Kartu di Papan) */}

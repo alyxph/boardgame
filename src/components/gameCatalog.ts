@@ -33,7 +33,7 @@ export const gameCatalog = {
     players: '2 / 4 pemain',
     category: 'Balapan strategi',
     description: 'Cari rute ke seberang papan sambil mengatur posisi penghalang.',
-    tone: 'sequence',
+    tone: 'quoridor',
   },
   tacta: {
     title: 'Tacta',

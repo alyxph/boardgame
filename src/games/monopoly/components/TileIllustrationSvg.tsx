@@ -105,22 +105,109 @@ export function TileIllustrationSvg({
     );
   }
 
-  // 4. Transportasi (Stasiun / Bandara / Pelabuhan / Whoosh)
+  // 4. Pulau Wisata (Bintan / Phuket / Hawaii / Maldives)
   if (tile.kind === 'railroad') {
+    const skyId = `resort-sky-${tile.index}`;
+    const seaId = `resort-sea-${tile.index}`;
+    const sandId = `resort-sand-${tile.index}`;
     return (
       <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
-        <rect width="240" height="120" rx="10" fill="#E2E8F0" />
-        <rect x="0" y="88" width="240" height="32" fill="#334155" />
-        <line x1="12" y1="98" x2="228" y2="98" stroke="#94A3B8" strokeWidth="3" strokeDasharray="16 10" />
-        {/* Badan kereta cepat */}
-        <path d="M38 78 L58 34 C64 26 76 24 92 24 H188 C196 24 202 30 202 38 V78 Z" fill="#1E293B" stroke="#FFFFFF" strokeWidth="2.5" />
-        <path d="M40 64 H200" stroke="#DC2626" strokeWidth="5" />
-        <polygon points="48,54 62,32 86,32 82,54" fill="#38BDF8" />
-        <rect x="94" y="34" width="24" height="18" rx="3" fill="#38BDF8" />
-        <rect x="126" y="34" width="24" height="18" rx="3" fill="#38BDF8" />
-        <rect x="158" y="34" width="24" height="18" rx="3" fill="#38BDF8" />
-        <circle cx="72" cy="82" r="7" fill="#0F172A" stroke="#CBD5E1" strokeWidth="2" />
-        <circle cx="168" cy="82" r="7" fill="#0F172A" stroke="#CBD5E1" strokeWidth="2" />
+        <defs>
+          <linearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#38BDF8" />
+            <stop offset="68%" stopColor="#BAE6FD" />
+            <stop offset="100%" stopColor="#FEF9C3" />
+          </linearGradient>
+          <linearGradient id={seaId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#22D3EE" />
+            <stop offset="55%" stopColor="#06B6D4" />
+            <stop offset="100%" stopColor="#0284C7" />
+          </linearGradient>
+          <linearGradient id={sandId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FEF08A" />
+            <stop offset="100%" stopColor="#FBBF24" />
+          </linearGradient>
+        </defs>
+
+        {/* Langit tropis */}
+        <rect width="240" height="120" rx="10" fill={`url(#${skyId})`} />
+
+        {/* Matahari & awan */}
+        <circle cx="198" cy="24" r="19" fill="#FEF08A" opacity="0.45" />
+        <circle cx="198" cy="24" r="12" fill="#FACC15" />
+        <g fill="#FFFFFF" opacity="0.92">
+          <circle cx="48" cy="23" r="9" />
+          <circle cx="60" cy="20" r="11" />
+          <circle cx="73" cy="24" r="8" />
+          <rect x="48" y="22" width="25" height="9" rx="4.5" />
+          <circle cx="140" cy="18" r="7" />
+          <circle cx="150" cy="16" r="9" />
+          <circle cx="160" cy="19" r="6.5" />
+          <rect x="140" y="17" width="20" height="7" rx="3.5" />
+        </g>
+
+        {/* Camar */}
+        <path d="M112 28 Q116 24 120 28 Q124 24 128 28" fill="none" stroke="#0369A1" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M126 36 Q129 33 132 36 Q135 33 138 36" fill="none" stroke="#0369A1" strokeWidth="1.2" strokeLinecap="round" />
+
+        {/* Laut laguna biru kehijauan */}
+        <rect x="0" y="74" width="240" height="46" fill={`url(#${seaId})`} />
+        <path d="M0 84 Q36 79 72 84 T144 84 T216 84 T240 84 V120 H0 Z" fill="#0891B2" opacity="0.32" />
+        <path d="M10 104 Q45 100 80 104" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" fill="none" opacity="0.65" />
+        <path d="M158 98 Q192 94 226 98" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" fill="none" opacity="0.65" />
+
+        {/* Perahu layar kecil di laut */}
+        <g transform="translate(192 52)">
+          <line x1="12" y1="2" x2="12" y2="22" stroke="#78350F" strokeWidth="1.8" />
+          <polygon points="12,3 24,18 12,18" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="0.8" />
+          <polygon points="11,6 3,18 11,18" fill="#FB7185" />
+          <path d="M2 20 H26 L22 25 H6 Z" fill="#F8FAFC" stroke="#0369A1" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M0 26 Q14 23 28 26" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" fill="none" opacity="0.8" />
+        </g>
+
+        {/* Pulau pasir keemasan + tepi ombak */}
+        <ellipse cx="112" cy="91" rx="76" ry="18" fill="#F59E0B" opacity="0.45" />
+        <ellipse cx="112" cy="89" rx="72" ry="16" fill={`url(#${sandId})`} stroke="#D97706" strokeWidth="1.5" />
+        <path d="M44 93 Q112 106 180 93" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+
+        {/* Semak tropis di sisi kiri pulau */}
+        <circle cx="62" cy="81" r="9" fill="#15803D" />
+        <circle cx="72" cy="79" r="10.5" fill="#16A34A" />
+        <circle cx="82" cy="82" r="8" fill="#22C55E" />
+
+        {/* Dua pohon kelapa */}
+        <path d="M74 82 Q66 56 76 34" stroke="#78350F" strokeWidth="5.5" strokeLinecap="round" fill="none" />
+        <path d="M88 83 Q92 60 85 42" stroke="#92400E" strokeWidth="4.5" strokeLinecap="round" fill="none" />
+        <circle cx="74" cy="37" r="2.6" fill="#78350F" />
+        <circle cx="78" cy="38" r="2.6" fill="#78350F" />
+        <g fill="#16A34A">
+          <path d="M76 34 Q52 24 40 38 Q58 39 76 34 Z" />
+          <path d="M76 34 Q100 22 112 36 Q94 38 76 34 Z" fill="#22C55E" />
+          <path d="M76 34 Q64 14 82 16 Q82 26 76 34 Z" fill="#15803D" />
+          <path d="M76 34 Q56 42 52 52 Q66 44 76 34 Z" />
+        </g>
+        <g fill="#22C55E">
+          <path d="M85 42 Q68 35 60 46 Q73 46 85 42 Z" fill="#16A34A" />
+          <path d="M85 42 Q104 34 114 45 Q99 46 85 42 Z" />
+          <path d="M85 42 Q80 26 94 28 Q92 36 85 42 Z" fill="#15803D" />
+        </g>
+
+        {/* Bungalow pantai beratap jerami */}
+        <g transform="translate(96 58)">
+          <rect x="4" y="13" width="28" height="16" rx="2" fill="#FFFBEB" stroke="#92400E" strokeWidth="1.2" />
+          <rect x="14" y="18" width="8" height="11" rx="1.5" fill="#06B6D4" stroke="#0E7490" strokeWidth="1" />
+          <polygon points="0,14 18,2 36,14" fill="#D97706" stroke="#78350F" strokeWidth="1.3" strokeLinejoin="round" />
+          <line x1="18" y1="2" x2="18" y2="14" stroke="#B45309" strokeWidth="1.2" />
+        </g>
+
+        {/* Payung pantai & kursi santai */}
+        <g transform="translate(135 60)">
+          <rect x="4" y="22" width="18" height="4.5" rx="2" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <line x1="13" y1="7" x2="13" y2="25" stroke="#78350F" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M0 10 C3 1, 23 1, 26 10 Q19.5 8 13 10 Q6.5 8 0 10 Z" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1" />
+          <path d="M5.5 9.5 C7 2.5, 19 2.5, 20.5 9.5 Q13 8 5.5 9.5 Z" fill="#EF4444" />
+          <circle cx="13" cy="2.5" r="1.5" fill="#FACC15" />
+        </g>
       </svg>
     );
   }

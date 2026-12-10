@@ -1,24 +1,25 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   BOARD_TILES,
   COLOR_GROUP_META,
   MONOPOLY_TOKENS,
   getBoardGridPosition,
 } from '../boardData';
-import {
-  getBuildingLabel,
-  getMinNextUpgradeTarget,
-  getTakeoverCost,
-  getUpgradeCost,
-} from '../rules';
+import { getBuildingLabel } from '../rules';
 import type {
-  BoardTile,
-  MonopolyEmoteEvent,
   MonopolyPlayer,
   MonopolySanitizedState,
   PropertyOwnership,
 } from '../types';
 import { Building3DSvg } from './Building3DSvg';
+import {
+  CardsIcon,
+  Cube25DIcon,
+  FestivalIcon,
+  Grid2DIcon,
+  JackpotIcon,
+  TileKindIcon,
+} from './MonopolyIcons';
 
 export interface MonopolyBoardProps {
   gameState: MonopolySanitizedState;
@@ -28,23 +29,11 @@ export interface MonopolyBoardProps {
   visualDice: [number, number] | null;
   dicePhase: 'idle' | 'rolling' | 'reveal' | 'moving';
   isAnimatingMove: boolean;
-  boardCallout: { id: number; text: string; tone: 'emerald' | 'red' | 'amber' } | null;
   boardShake: boolean;
-  activeEmotes: MonopolyEmoteEvent[];
   onSelectTile: (tileIndex: number) => void;
-  showRollCta: boolean;
+  hasHiddenPendingAction: boolean;
+  onOpenPendingAction: () => void;
   onDrawCard: () => void;
-  onBuyProperty: (buildLevel?: number) => void;
-  onDeclineProperty: () => void;
-  onUpgradeProperty: (targetLevel: number) => void;
-  onSkipUpgrade: () => void;
-  onTakeoverProperty: () => void;
-  onDeclineTakeover: () => void;
-  onSkipFestival: () => void;
-  onPayJailFine: () => void;
-  onUseJailCard: () => void;
-  onPayDebt: () => void;
-  onEndTurn?: () => void;
 }
 
 const TOTAL_GRID_UNITS = 11.84;
@@ -54,31 +43,6 @@ function getTrackAnchor(pos1Based: number, axis: 'row' | 'col'): string {
   if (pos1Based === 1) return `calc(${edge} / 2)`;
   if (pos1Based === 11) return `calc(100% - ${edge} / 2)`;
   return `calc(${edge} + (100% - 2 * ${edge}) * ${(pos1Based - 1.5) / 9})`;
-}
-
-function getSpecialTileVisual(tile: BoardTile): { icon: string; badgeBg: string } {
-  switch (tile.kind) {
-    case 'go':
-      return { icon: '🏁', badgeBg: 'bg-emerald-100 text-emerald-800' };
-    case 'jail':
-      return { icon: '🏝️', badgeBg: 'bg-amber-100 text-amber-800' };
-    case 'free_parking':
-      return { icon: '🎉', badgeBg: 'bg-rose-100 text-rose-800' };
-    case 'go_to_jail':
-      return { icon: '✈️', badgeBg: 'bg-sky-100 text-sky-800' };
-    case 'chance':
-      return { icon: '❓', badgeBg: 'bg-amber-100 text-amber-800' };
-    case 'community':
-      return { icon: '🎁', badgeBg: 'bg-sky-100 text-sky-800' };
-    case 'tax':
-      return { icon: '💸', badgeBg: 'bg-slate-200 text-slate-800' };
-    case 'railroad':
-      return { icon: '🏖️', badgeBg: 'bg-cyan-100 text-cyan-800' };
-    case 'utility':
-      return { icon: '⚡', badgeBg: 'bg-indigo-100 text-indigo-800' };
-    default:
-      return { icon: '🏙️', badgeBg: 'bg-slate-100 text-slate-700' };
-  }
 }
 
 const PIP_LAYOUTS: Record<number, Array<[number, number]>> = {
@@ -144,12 +108,20 @@ const DiceFace: React.FC<{
         ))}
       </div>
       <div
-        className={`w-9 h-2 mt-1 rounded-full bg-slate-950/35 blur-[2px] ${
-          isDropping ? 'mnp-dice-shadow-drop' : 'opacity-45'
-        }`}
+        className={`w-9 h-2 mt-1 rounded-full bg-slate-950/35 blur-[2px] ${isDropping ? 'mnp-dice-shadow-drop' : 'opacity-45'
+          }`}
       />
     </div>
   );
+};
+
+const PAWN_HIGHLIGHT_COLORS: Record<string, string> = {
+  '#DC2626': '#FCA5A5',
+  '#2563EB': '#93C5FD',
+  '#EAB308': '#FEF08A',
+  '#16A34A': '#86EFAC',
+  '#9333EA': '#D8B4FE',
+  '#EA580C': '#FDBA74',
 };
 
 const Pawn3DFigure: React.FC<{
@@ -157,18 +129,20 @@ const Pawn3DFigure: React.FC<{
   isActive: boolean;
   isMoving: boolean;
 }> = ({ player, isActive, isMoving }) => {
+  const uid = useId().replace(/:/g, '');
   const token =
     MONOPOLY_TOKENS[player.tokenIndex % MONOPOLY_TOKENS.length] ?? MONOPOLY_TOKENS[0];
+  const highlightColor = PAWN_HIGHLIGHT_COLORS[token.bg] ?? '#F8FAFC';
+  const headGradId = `pawn-head-${uid}`;
+  const bodyGradId = `pawn-body-${uid}`;
+  const symbolShadowId = `pawn-sym-shadow-${uid}`;
 
   return (
-    <div
-      className={`relative flex flex-col items-center select-none ${isMoving ? 'mnp-pawn-bob' : ''
-        }`}
-    >
-      {/* Halo pemain aktif */}
+    <div className="relative flex flex-col items-center select-none">
+      {/* Halo pemain aktif tetap menempel di permukaan papan */}
       {isActive && (
         <span
-          className="mnp-pawn-halo absolute -bottom-0.5 w-8 h-3 rounded-full animate-pulse blur-[1px]"
+          className="mnp-pawn-halo pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-9 h-3.5 rounded-full animate-pulse blur-[1px]"
           style={{
             backgroundColor: '#facc15',
             boxShadow: '0 0 12px rgba(250, 204, 21, 0.9)',
@@ -176,29 +150,122 @@ const Pawn3DFigure: React.FC<{
         />
       )}
 
-      {/* Bidak 2.5D dengan simbol token */}
+      {/* Bayangan jatuh 2.5D di permukaan papan */}
+      <span className="mnp-pawn-shadow pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-[44%] w-7 h-2.5 rounded-full bg-slate-950/35 blur-[1.5px]" />
+
+      {/* Bidak berdiri 2.5D dengan kepala bulat mengilap dan alas pedestal */}
       <div
-        className={`relative flex flex-col items-center drop-shadow-[0_4px_5px_rgba(15,23,42,0.55)] ${isActive ? 'scale-110' : 'scale-95'
+        className={`relative flex flex-col items-center ${isMoving ? 'mnp-pawn-bob' : ''} ${isActive ? 'scale-110' : 'scale-95'
           }`}
       >
-        <div
-          className="mnp-pawn-head w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white flex items-center justify-center text-sm sm:text-base font-black text-white shadow-md"
-          style={{
-            background: `linear-gradient(145deg, ${token.bg}, #0f172a 180%)`,
-            boxShadow: isActive
-              ? '0 0 0 2px #fde047, 0 4px 10px rgba(15,23,42,0.45)'
-              : '0 3px 6px rgba(15,23,42,0.4)',
-          }}
-          title={`${player.name} (${token.label})`}
+        <svg
+          viewBox="0 0 48 62"
+          className="mnp-pawn-svg relative w-9 h-11 sm:w-10 sm:h-12 overflow-visible drop-shadow-[0_3px_4px_rgba(15,23,42,0.42)]"
+          role="img"
+          aria-label={`${player.name} (${token.label})`}
         >
-          <span className="leading-none">{token.symbol}</span>
-        </div>
-        {/* Leher & alas bidak 2.5D */}
-        <div
-          className="mnp-pawn-base w-4 h-2.5 -mt-1 rounded-b-lg border-x border-b border-white/80"
-          style={{ backgroundColor: token.bg }}
-        />
-        <div className="mnp-pawn-base w-6 h-1.5 -mt-0.5 rounded-full bg-slate-900/45 border border-white/50" />
+          <title>{`${player.name} (${token.label})`}</title>
+          <defs>
+            <radialGradient id={headGradId} cx="34%" cy="26%" r="70%">
+              <stop offset="0%" stopColor={highlightColor} />
+              <stop offset="48%" stopColor={token.bg} />
+              <stop offset="100%" stopColor={token.border} />
+            </radialGradient>
+            <linearGradient id={bodyGradId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={highlightColor} />
+              <stop offset="38%" stopColor={token.bg} />
+              <stop offset="82%" stopColor={token.border} />
+              <stop offset="100%" stopColor="#0F172A" />
+            </linearGradient>
+            <filter id={symbolShadowId} x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodColor="#0F172A" floodOpacity="0.65" />
+            </filter>
+          </defs>
+
+          {/* Oklusi kontak di dasar bidak */}
+          <ellipse cx="24" cy="54.2" rx="13.5" ry="4.4" fill="rgba(15,23,42,0.34)" />
+
+          {/* Ketebalan samping alas pedestal 2.5D */}
+          <path
+            d="M 10.5 49.5 L 10.5 53.2 A 13.5 4.8 0 0 0 37.5 53.2 L 37.5 49.5 Z"
+            fill={token.border}
+            stroke="rgba(15,23,42,0.45)"
+            strokeWidth="1"
+          />
+          <ellipse
+            cx="24"
+            cy="49.5"
+            rx="13.5"
+            ry="4.8"
+            fill={`url(#${bodyGradId})`}
+            stroke="rgba(255,255,255,0.75)"
+            strokeWidth="1.2"
+          />
+
+          {/* Badan bidak melengkung */}
+          <path
+            d="M 17.5 29 C 16.8 36.5, 13.5 43, 12.2 48.8 A 11.8 3.9 0 0 0 35.8 48.8 C 34.5 43, 31.2 36.5, 30.5 29 Z"
+            fill={`url(#${bodyGradId})`}
+            stroke="rgba(255,255,255,0.85)"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M 19.6 31.2 C 18.7 37, 16.5 42.5, 15.6 47.2"
+            fill="none"
+            stroke="rgba(255,255,255,0.42)"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 29.2 31.2 C 30.1 37, 32.3 42.5, 33.4 47.0"
+            fill="none"
+            stroke="rgba(15,23,42,0.22)"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+
+          {/* Cincin leher bidak */}
+          <ellipse
+            cx="24"
+            cy="29.5"
+            rx="7.6"
+            ry="2.6"
+            fill="rgba(255,255,255,0.92)"
+            stroke={token.border}
+            strokeWidth="1"
+          />
+
+          {/* Kepala bola mengilap + simbol token */}
+          <circle
+            cx="24"
+            cy="16.8"
+            r="12.8"
+            fill={`url(#${headGradId})`}
+            stroke={isActive ? '#FEF08A' : '#FFFFFF'}
+            strokeWidth={isActive ? 2.4 : 2}
+          />
+          <ellipse
+            cx="19"
+            cy="10.6"
+            rx="4.2"
+            ry="2.1"
+            transform="rotate(-28 19 10.6)"
+            fill="rgba(255,255,255,0.55)"
+          />
+          <text
+            x="24"
+            y="17.8"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#FFFFFF"
+            fontSize="13.5"
+            fontWeight="900"
+            filter={`url(#${symbolShadowId})`}
+          >
+            {token.symbol}
+          </text>
+        </svg>
       </div>
     </div>
   );
@@ -230,7 +297,6 @@ const BoardTilesLayer: React.FC<BoardTilesLayerProps> = React.memo(
           const isFestival = gameState.festivalTileIndex === tile.index;
           const isActiveTile = activeLandedIndex === tile.index;
           const isSelectableFestival = selectableFestivalIndices.has(tile.index);
-          const visual = getSpecialTileVisual(tile);
           const isCorner = pos.side === 'corner';
 
           return (
@@ -274,8 +340,8 @@ const BoardTilesLayer: React.FC<BoardTilesLayerProps> = React.memo(
               {/* Isi petak (selalu tegak agar mudah dibaca) */}
               <div className="mnp-tile-content flex-1 flex flex-col items-center justify-center text-center leading-tight px-0.5">
                 {(!groupMeta || isCorner) && (
-                  <span className="mnp-tile-icon text-[10px] sm:text-sm leading-none mb-0.5">
-                    {visual.icon}
+                  <span className="mnp-tile-icon flex items-center justify-center mb-0.5">
+                    <TileKindIcon kind={tile.kind} />
                   </span>
                 )}
                 <span
@@ -315,22 +381,11 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   visualDice,
   dicePhase,
   isAnimatingMove,
-  boardCallout,
   boardShake,
-  activeEmotes,
   onSelectTile,
-  showRollCta,
+  hasHiddenPendingAction,
+  onOpenPendingAction,
   onDrawCard,
-  onBuyProperty,
-  onDeclineProperty,
-  onUpgradeProperty,
-  onSkipUpgrade,
-  onTakeoverProperty,
-  onDeclineTakeover,
-  onSkipFestival,
-  onPayJailFine,
-  onUseJailCard,
-  onPayDebt,
 }) => {
   const [is25D, setIs25D] = useState(() => !window.matchMedia('(max-width: 639px) and (orientation: portrait)').matches);
 
@@ -376,22 +431,6 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   const currentTile = activePlayer
     ? BOARD_TILES[activePlayer.position]
     : undefined;
-  const currentOwnership = currentTile
-    ? gameState.properties[currentTile.index]
-    : undefined;
-
-  // Siapkan data tombol aksi kontekstual di bar bawah (untuk fallback cepat bila modal ditutup)
-  const upgradeTarget = currentOwnership
-    ? getMinNextUpgradeTarget(currentOwnership.houses)
-    : null;
-  const upgradeCost =
-    currentTile && currentOwnership && upgradeTarget !== null
-      ? getUpgradeCost(currentTile, currentOwnership.houses, upgradeTarget)
-      : 0;
-  const takeoverCost =
-    currentTile && currentOwnership
-      ? getTakeoverCost(currentTile, currentOwnership)
-      : 0;
 
   const landedDeckKind =
     currentTile?.kind === 'chance'
@@ -401,19 +440,6 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
         : null;
   const canDrawDeckFromBoard =
     isMyTurn && gameState.turnStage === 'draw_card' && !isAnimatingMove;
-
-  const hasBottomActions =
-    (isMyTurn &&
-      gameState.turnStage === 'await_roll' &&
-      Boolean(activePlayer?.inJail) &&
-      !isAnimatingMove) ||
-    canDrawDeckFromBoard ||
-    (isMyTurn && gameState.turnStage === 'buy_or_pass' && Boolean(currentTile?.price)) ||
-    (isMyTurn && gameState.turnStage === 'upgrade_property' && upgradeTarget !== null) ||
-    (isMyTurn && gameState.turnStage === 'takeover_or_pass' && Boolean(currentTile)) ||
-    (isMyTurn && gameState.turnStage === 'select_festival') ||
-    (isMyTurn && gameState.turnStage === 'resolve_debt' && Boolean(gameState.pendingDebt)) ||
-    gameState.turnStage === 'turn_end';
 
   return (
     <div
@@ -444,13 +470,13 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {gameState.freeParkingPool > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/95 text-slate-950 text-[10px] sm:text-[11px] font-black shadow border border-amber-300">
-              <span>💰</span>
+              <JackpotIcon className="w-3.5 h-3.5" />
               <span>Jackpot ${gameState.freeParkingPool}</span>
             </span>
           )}
           {gameState.festivalTileIndex !== null && BOARD_TILES[gameState.festivalTileIndex] && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/90 text-white text-[10px] sm:text-[11px] font-bold shadow border border-rose-300/60">
-              <span>🎉</span>
+              <FestivalIcon className="w-3 h-3" />
               <span>Festival: {BOARD_TILES[gameState.festivalTileIndex].shortName} ×2</span>
             </span>
           )}
@@ -459,10 +485,20 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
         <button
           type="button"
           onClick={() => setIs25D((prev) => !prev)}
-          className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-0.5 sm:py-1 rounded-full bg-slate-900/80 hover:bg-slate-900 text-sky-100 text-[11px] sm:text-xs font-bold border border-sky-400/40 shadow transition cursor-pointer"
+          className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-slate-900/80 hover:bg-slate-900 text-sky-100 text-[11px] sm:text-xs font-bold border border-sky-400/40 shadow transition cursor-pointer"
           title="Ubah sudut pandang papan antara Diamond 2.5D dan 2D Datar"
         >
-          <span>{is25D ? '💎 POV 2.5D' : '🗺️ POV 2D'}</span>
+          {is25D ? (
+            <>
+              <Cube25DIcon className="w-3.5 h-3.5 text-sky-300" />
+              <span>POV 2.5D</span>
+            </>
+          ) : (
+            <>
+              <Grid2DIcon className="w-3.5 h-3.5 text-sky-300" />
+              <span>POV 2D</span>
+            </>
+          )}
         </button>
       </div>
 
@@ -527,7 +563,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                   } ${is25D ? '-rotate-45' : '-rotate-12'}`}
                 title="Tumpukan Kartu Dana Umum"
               >
-                <span className="text-xs sm:text-base leading-none">🎁</span>
+                <CardsIcon className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
                 <span className="text-[6.5px] sm:text-[8.5px] font-black uppercase tracking-tight mt-0.5 leading-none">
                   Dana Umum
                 </span>
@@ -546,7 +582,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                   } ${is25D ? '-rotate-45' : '-rotate-12'}`}
                 title="Tumpukan Kartu Kesempatan"
               >
-                <span className="text-xs sm:text-base leading-none">❓</span>
+                <span className="text-sm sm:text-lg font-black leading-none text-slate-900">?</span>
                 <span className="text-[6.5px] sm:text-[8.5px] font-black uppercase tracking-tight mt-0.5 leading-none">
                   Kesempatan
                 </span>
@@ -622,11 +658,11 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
                       style={{
                         left: `calc(${baseLeft} + var(--mnp-pawn-spread, 1) * ${offsetLeft}%)`,
                         top: `calc(${baseTop} + var(--mnp-pawn-spread, 1) * ${offsetTop}%)`,
-                        zIndex: painterZ + (isActive ? 5 : slotIdx),
-                        transformOrigin: is25D ? '0 0' : 'var(--mnp-pawn-origin, 50% 100%)',
+                        zIndex: painterZ + Math.round(offsetTop * 2) + (isActive ? 6 : slotIdx),
+                        transformOrigin: is25D ? '0 0' : 'var(--mnp-pawn-origin, 50% 88%)',
                         transform: is25D
-                          ? 'translate3d(0, 0, 6px) rotateZ(-45deg) rotateX(-46deg) translate(-50%, -92%)'
-                          : 'var(--mnp-pawn-transform, translate(-50%, -86%))',
+                          ? 'translate3d(0, 0, 6px) rotateZ(-45deg) rotateX(-46deg) translate(-50%, -90%)'
+                          : 'var(--mnp-pawn-transform, translate(-50%, -78%))',
                       }}
                       className="mnp-pawn absolute transition-all duration-150 ease-out"
                     >
@@ -643,38 +679,8 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
           </div>
         </div>
 
-        {/* Overlay UI Tegak di Tengah Panggung: Dadu Jatuh, Tombol Lempar Dadu, Callout, Emote */}
+        {/* Overlay UI Tegak di Tengah Panggung: Dadu Jatuh & Aksi Mengambang */}
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center px-4">
-          {/* Emote melayang */}
-          {activeEmotes.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5">
-              {activeEmotes.map((em) => (
-                <div
-                  key={em.id}
-                  className="px-2.5 py-1 rounded-full bg-white/95 text-slate-900 text-xs font-bold shadow-lg border border-amber-300 mnp-result-pop"
-                >
-                  <span className="mr-1">{em.emoji}</span>
-                  <span className="text-slate-600 font-semibold">{em.playerName}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Banner Callout Momen Penting */}
-          {boardCallout && (
-            <div
-              key={boardCallout.id}
-              className={`mb-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-black shadow-xl border-2 banner-burst ${boardCallout.tone === 'emerald'
-                ? 'bg-emerald-500 text-white border-emerald-200'
-                : boardCallout.tone === 'red'
-                  ? 'bg-rose-600 text-white border-rose-200'
-                  : 'bg-amber-400 text-slate-950 border-amber-100'
-                }`}
-            >
-              {boardCallout.text}
-            </div>
-          )}
-
           {/* Dadu 2D/2.5D Jatuh dari Atas (tersembunyi sebelum dilempar & saat selesai) */}
           {visualDice && dicePhase !== 'idle' && (
             <div className="mb-2 flex flex-col items-center">
@@ -708,157 +714,39 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
               {dicePhase !== 'rolling' && (
                 <div className="mt-1 px-2.5 py-0.5 rounded-full bg-slate-950/85 text-white text-[11px] font-black border border-white/20 shadow mnp-result-pop">
                   {visualDice[0] + visualDice[1]}
-                  {visualDice[0] === visualDice[1] ? ' · KEMBAR! 🎉' : ''}
+                  {visualDice[0] === visualDice[1] ? ' · KEMBAR!' : ''}
                 </div>
               )}
             </div>
           )}
 
-          {/* Info singkat saat bot/lawan atau sedang memilih festival */}
-          {!showRollCta && activePlayer && gameState.phase === 'playing' && (
-            <div className="mt-1 px-3 py-1 rounded-full bg-slate-950/70 text-sky-100 text-[11px] font-bold border border-white/15 backdrop-blur-[2px]">
-              {gameState.turnStage === 'select_festival' && isMyTurn
-                ? '🎉 Klik salah satu kota milikmu di papan!'
-                : canDrawDeckFromBoard
-                  ? '🃏 Klik tumpukan kartu di tengah papan!'
-                  : isMyTurn
-                    ? `Giliranmu · ${activePlayer.name}`
-                    : `Menunggu ${activePlayer.name}...`}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Bar: hanya muncul saat ada aksi kontekstual atau transisi giliran */}
-      {hasBottomActions && (
-        <div className="relative z-20 flex flex-wrap items-center justify-end gap-1.5 px-3 py-1.5 bg-slate-950/75 border-t border-sky-300/20 text-xs">
-          {/* Opsi Penjara saat giliran melempar */}
-          {isMyTurn && gameState.turnStage === 'await_roll' && activePlayer?.inJail && !isAnimatingMove && (
-            <>
-              <button
-                type="button"
-                onClick={onPayJailFine}
-                disabled={activePlayer.cash < 50}
-                className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold cursor-pointer"
-              >
-                Bayar $50
-              </button>
-              {activePlayer.jailFreeCards > 0 && (
-                <button
-                  type="button"
-                  onClick={onUseJailCard}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold cursor-pointer"
-                >
-                  Kartu Bebas ({activePlayer.jailFreeCards})
-                </button>
-              )}
-            </>
-          )}
-
-          {/* Ambil kartu */}
-          {canDrawDeckFromBoard && (
+          {canDrawDeckFromBoard ? (
             <button
               type="button"
               onClick={onDrawCard}
-              className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black cursor-pointer"
+              className="pointer-events-auto px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black border-2 border-yellow-100 shadow-xl cursor-pointer"
             >
               Ambil Kartu {landedDeckKind === 'chance' ? 'Kesempatan' : 'Dana Umum'}
             </button>
-          )}
-
-          {/* Beli / Lewati properti */}
-          {isMyTurn && gameState.turnStage === 'buy_or_pass' && currentTile?.price && (
-            <>
+          ) : (
+            hasHiddenPendingAction && (
               <button
                 type="button"
-                onClick={() => onBuyProperty(0)}
-                disabled={(activePlayer?.cash ?? 0) < currentTile.price}
-                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white font-black cursor-pointer"
+                onClick={onOpenPendingAction}
+                className="pointer-events-auto px-4 py-2 rounded-full bg-slate-900/90 hover:bg-slate-900 text-amber-300 text-xs font-black border border-amber-300/60 shadow-xl cursor-pointer"
               >
-                Beli ${currentTile.price}
+                {gameState.turnStage === 'select_festival'
+                  ? 'Pilih Kota Festival'
+                  : gameState.turnStage === 'resolve_debt'
+                    ? 'Lunasi Tagihan'
+                    : gameState.turnStage === 'await_roll' && activePlayer?.inJail
+                      ? 'Opsi Pulau Terpencil'
+                      : 'Lanjutkan Aksi'}
               </button>
-              <button
-                type="button"
-                onClick={onDeclineProperty}
-                className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold cursor-pointer"
-              >
-                Lewati
-              </button>
-            </>
-          )}
-
-          {/* Upgrade properti */}
-          {isMyTurn && gameState.turnStage === 'upgrade_property' && upgradeTarget !== null && (
-            <>
-              <button
-                type="button"
-                onClick={() => onUpgradeProperty(upgradeTarget)}
-                disabled={(activePlayer?.cash ?? 0) < upgradeCost}
-                className="px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-white font-black cursor-pointer"
-              >
-                Upgrade → {getBuildingLabel(upgradeTarget)} (${upgradeCost})
-              </button>
-              <button
-                type="button"
-                onClick={onSkipUpgrade}
-                className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold cursor-pointer"
-              >
-                Nanti Saja
-              </button>
-            </>
-          )}
-
-          {/* Takeover properti lawan */}
-          {isMyTurn && gameState.turnStage === 'takeover_or_pass' && currentTile && (
-            <>
-              <button
-                type="button"
-                onClick={onTakeoverProperty}
-                disabled={(activePlayer?.cash ?? 0) < takeoverCost}
-                className="px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 disabled:opacity-40 text-white font-black cursor-pointer"
-              >
-                Ambil Alih (${takeoverCost})
-              </button>
-              <button
-                type="button"
-                onClick={onDeclineTakeover}
-                className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold cursor-pointer"
-              >
-                Lewati
-              </button>
-            </>
-          )}
-
-          {/* Pilih Festival */}
-          {isMyTurn && gameState.turnStage === 'select_festival' && (
-            <button
-              type="button"
-              onClick={onSkipFestival}
-              className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold cursor-pointer"
-            >
-              Lewati Festival
-            </button>
-          )}
-
-          {/* Bayar utang */}
-          {isMyTurn && gameState.turnStage === 'resolve_debt' && gameState.pendingDebt && (
-            <button
-              type="button"
-              onClick={onPayDebt}
-              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer"
-            >
-              Lunasi Utang (${gameState.pendingDebt.amount})
-            </button>
-          )}
-
-          {/* Status otomatis saat akhir giliran */}
-          {gameState.turnStage === 'turn_end' && (
-            <span className="px-2.5 py-1 rounded-lg bg-slate-800/90 text-sky-200 font-bold">
-              Lanjut giliran...
-            </span>
+            )
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

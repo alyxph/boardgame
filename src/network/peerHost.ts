@@ -94,6 +94,7 @@ export class SequencePeerHost {
   private hostPlayerId = '';
   private callbacks: HostCallbacks;
   private destroyed = false;
+  private offlineOnly = false;
   private rebindAttempt = 0;
   private roomActivated = false;
 
@@ -113,6 +114,7 @@ export class SequencePeerHost {
     initialBotCount: 0 | 1 | 2 = 0,
   ): void {
     this.destroyed = false;
+    this.offlineOnly = false;
     this.hostPlayerId = hostPlayerId;
     this.rebindAttempt = 0;
     this.roomActivated = false;
@@ -138,6 +140,36 @@ export class SequencePeerHost {
   }
 
   /**
+   * Mode lawan bot sepenuhnya offline: tanpa PeerJS/relay sehingga tetap bisa dimainkan tanpa internet.
+   */
+  public startBotMatch(
+    hostPlayerId: string,
+    hostName: string,
+    initialBotCount: 0 | 1 | 2 = 1,
+  ): void {
+    this.destroyed = false;
+    this.offlineOnly = true;
+    this.hostPlayerId = hostPlayerId;
+    this.rebindAttempt = 0;
+    this.roomActivated = false;
+
+    let initialState = createInitialHostState('MODE-BOT', {
+      id: hostPlayerId,
+      name: hostName.trim().slice(0, 20),
+    });
+    for (let i = 0; i < initialBotCount; i++) {
+      const added = addBotPlayer(initialState);
+      if (!added.error) {
+        initialState = added.state;
+      }
+    }
+    this.state = initialState;
+
+    this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
+    this.broadcastState();
+  }
+
+  /**
    * Membuka kembali room yang sama dari snapshot tersimpan (misal setelah tab/PWA Host reload).
    */
   public resumeFromSavedState(hostPlayerId: string, savedState: HostGameState): void {
@@ -146,6 +178,23 @@ export class SequencePeerHost {
     this.rebindAttempt = 0;
     this.roomActivated = false;
 
+    const hasHumanClients = savedState.players.some((p) => !p.isHost && !p.isBot);
+    if (savedState.roomCode === 'MODE-BOT' || (!hasHumanClients && savedState.phase !== 'waiting')) {
+      this.offlineOnly = true;
+      this.state = {
+        ...savedState,
+        winMode: savedState.winMode ?? 'target',
+        finishReason: savedState.finishReason ?? null,
+        players: savedState.players.map((p) =>
+          p.isHost || p.isBot ? { ...p, connected: true } : p,
+        ),
+      };
+      this.callbacks.onStatusChange('connected', 'Mode Lawan Bot');
+      this.broadcastState();
+      return;
+    }
+
+    this.offlineOnly = false;
     const normalizedPlayers = savedState.players.map((p) =>
       p.isHost || p.isBot ? { ...p, connected: true } : { ...p, connected: false },
     );
@@ -165,7 +214,7 @@ export class SequencePeerHost {
   }
 
   public reconnectHostNow(): void {
-    if (this.destroyed || !this.state) return;
+    if (this.destroyed || !this.state || this.offlineOnly) return;
     this.rebindAttempt = 0;
     this.clearRebindTimers();
     this.relay?.ensureConnected();
@@ -219,7 +268,7 @@ export class SequencePeerHost {
   }
 
   private bindPeerForExistingState(isInitialStart: boolean): void {
-    if (this.destroyed || !this.state) return;
+    if (this.destroyed || !this.state || this.offlineOnly) return;
     this.clearRebindTimers();
 
     if (this.peer) {
@@ -260,7 +309,7 @@ export class SequencePeerHost {
   }
 
   private schedulePeerRebind(reason: string): void {
-    if (this.destroyed || !this.state) return;
+    if (this.destroyed || !this.state || this.offlineOnly) return;
     if (this.rebindTimer) return;
 
     // Jika Relay Online aktif, room tetap online dan dapat diakses klien
@@ -291,7 +340,7 @@ export class SequencePeerHost {
   }
 
   private verifyOrRebindPeer(): void {
-    if (this.destroyed || !this.state) return;
+    if (this.destroyed || !this.state || this.offlineOnly) return;
     this.relay?.ensureConnected();
 
     if (!this.peer || this.peer.destroyed) {
@@ -337,7 +386,7 @@ export class SequencePeerHost {
 
     peer.on('disconnected', () => {
       if (this.destroyed) return;
-      if (this.state) {
+      if (this.state && !this.offlineOnly) {
         this.verifyOrRebindPeer();
       }
     });
@@ -345,7 +394,7 @@ export class SequencePeerHost {
     peer.on('error', (err) => {
       if (this.destroyed) return;
       const errType = (err as { type?: string }).type;
-      if (this.state) {
+      if (this.state && !this.offlineOnly) {
         this.schedulePeerRebind(
           errType === 'unavailable-id'
             ? `Menunggu server melepaskan room ${this.state.roomCode}`
@@ -356,7 +405,7 @@ export class SequencePeerHost {
   }
 
   private handleLifecycleResume = (): void => {
-    if (this.destroyed || !this.state) return;
+    if (this.destroyed || !this.state || this.offlineOnly) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     this.verifyOrRebindPeer();
   };

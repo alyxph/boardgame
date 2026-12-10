@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { playGameCues } from '../../audio/gameAudio';
 import { getUnoCues } from '../../audio/gameSoundCues';
 import { useGameSounds } from '../../audio/useGameSounds';
@@ -13,6 +21,7 @@ import {
 import { useWakeLock } from '../../network/wakeLock';
 import type { ConnectionStatus } from '../../types/game';
 import { UnoCardView } from './components/UnoCardView';
+import { UnoFlightOverlay, type UnoFlyingCard } from './components/UnoFlightOverlay';
 import { UnoLobby } from './components/UnoLobby';
 import { UnoScoreModal } from './components/UnoScoreModal';
 import { UnoWaitingRoom } from './components/UnoWaitingRoom';
@@ -27,13 +36,22 @@ import {
 import type {
   UnoCard,
   UnoColor,
-  UnoEmoteEvent,
   UnoHostState,
   UnoSanitizedState,
   UnoSettings,
 } from './types';
 
-const UNO_EMOTES = ['🔥', '😂', '😱', '😤', '👏', '😎'] as const;
+function getCardRestAngle(cardId: string): number {
+  let hash = 0;
+  for (let i = 0; i < cardId.length; i++) {
+    hash = (hash * 31 + cardId.charCodeAt(i)) | 0;
+  }
+  return (Math.abs(hash) % 17) - 8;
+}
+
+function getRectCenter(rect: DOMRect): { x: number; y: number } {
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
 
 interface UnoAppProps {
   onBackToHome: () => void;
@@ -63,11 +81,100 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
     tone: 'red' | 'amber' | 'sky' | 'emerald';
   } | null>(null);
   const [tableShaking, setTableShaking] = useState(false);
-  const [activeEmotes, setActiveEmotes] = useState<UnoEmoteEvent[]>([]);
+  const [flights, setFlights] = useState<UnoFlyingCard[]>([]);
+  const [heldDiscard, setHeldDiscard] = useState<{
+    topCard: UnoCard | null;
+    discardPreview: UnoCard[];
+  } | null>(null);
+  const [impactRing, setImpactRing] = useState<{ id: number; color: string } | null>(null);
+  const [colorWave, setColorWave] = useState<{ id: number; color: string } | null>(null);
+  const [bumpedPlayerId, setBumpedPlayerId] = useState<string | null>(null);
+  const [hiddenHandIds, setHiddenHandIds] = useState<Set<string>>(() => new Set());
+  const [slapSeq, setSlapSeq] = useState(0);
+  const [deckRecoilSeq, setDeckRecoilSeq] = useState(0);
+
+  const sortHandRef = useRef(sortHandEnabled);
+  sortHandRef.current = sortHandEnabled;
 
   const lastSeqRef = useRef<number | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeCardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const tableRef = useRef<HTMLElement | null>(null);
+  const drawPileRef = useRef<HTMLDivElement | null>(null);
+  const discardPileRef = useRef<HTMLDivElement | null>(null);
+  const handAreaRef = useRef<HTMLDivElement | null>(null);
+  const opponentRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
+  const handCardRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
+  const lastClickedCardRectRef = useRef<{
+    cardId: string;
+    rect: DOMRect;
+    tiltDeg: number;
+    ts: number;
+  } | null>(null);
+  const prevSnapshotRef = useRef<{
+    topCard: UnoCard | null;
+    discardPreview: UnoCard[];
+    activeColor: UnoColor;
+    playerCounts: Record<string, number>;
+    myHandIds: Set<string>;
+  } | null>(null);
+  const pendingPlayFlightRef = useRef<{
+    flightId: string;
+    seq: number;
+    colorHex: string;
+  } | null>(null);
+  const drawFlightTargetRef = useRef<Map<string, string>>(new Map());
+  const drawRevealCardRef = useRef<Map<string, string>>(new Map());
+  const impactRingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const colorWaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bumpedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTableTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (impactRingTimerRef.current) clearTimeout(impactRingTimerRef.current);
+      if (colorWaveTimerRef.current) clearTimeout(colorWaveTimerRef.current);
+      if (bumpedTimerRef.current) clearTimeout(bumpedTimerRef.current);
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+      if (shakeTableTimerRef.current) clearTimeout(shakeTableTimerRef.current);
+    };
+  }, []);
+
+  const handleFlightComplete = useCallback((flightId: string) => {
+    setFlights((cur) => cur.filter((f) => f.id !== flightId));
+
+    const pending = pendingPlayFlightRef.current;
+    if (pending && pending.flightId === flightId) {
+      pendingPlayFlightRef.current = null;
+      setHeldDiscard(null);
+      setSlapSeq((n) => n + 1);
+      setImpactRing({ id: pending.seq, color: pending.colorHex });
+      if (impactRingTimerRef.current) clearTimeout(impactRingTimerRef.current);
+      impactRingTimerRef.current = setTimeout(() => setImpactRing(null), 440);
+      return;
+    }
+
+    const revealedCardId = drawRevealCardRef.current.get(flightId);
+    if (revealedCardId) {
+      drawRevealCardRef.current.delete(flightId);
+      setHiddenHandIds((cur) => {
+        if (!cur.has(revealedCardId)) return cur;
+        const next = new Set(cur);
+        next.delete(revealedCardId);
+        return next;
+      });
+    }
+
+    const receiverId = drawFlightTargetRef.current.get(flightId);
+    if (receiverId) {
+      drawFlightTargetRef.current.delete(flightId);
+      setBumpedPlayerId(receiverId);
+      if (bumpedTimerRef.current) clearTimeout(bumpedTimerRef.current);
+      bumpedTimerRef.current = setTimeout(() => setBumpedPlayerId(null), 240);
+    }
+  }, []);
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [statusDetail, setStatusDetail] = useState('');
@@ -100,13 +207,6 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
     }
   }, []);
 
-  const pushEmote = useCallback((event: UnoEmoteEvent) => {
-    setActiveEmotes((prev) => [...prev.slice(-3), event]);
-    setTimeout(() => {
-      setActiveEmotes((prev) => prev.filter((item) => item.id !== event.id));
-    }, 1550);
-  }, []);
-
   const attachHostInstance = useCallback(
     (name: string) => {
       const host = new UnoPeerHost({
@@ -118,7 +218,6 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
           setGameState(nextState);
           setErrorMessage(null);
         },
-        onEmote: pushEmote,
         onError: (msg) => setErrorMessage(msg),
         onHostStatePersist: (hostState) => {
           saveGameSession<UnoHostState>('uno', {
@@ -133,7 +232,7 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
       hostRef.current = host;
       return host;
     },
-    [pushEmote],
+    [],
   );
 
   const attachClientInstance = useCallback(
@@ -158,7 +257,6 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
             playerName: name,
           });
         },
-        onEmote: pushEmote,
         onActionError: (msg) => setErrorMessage(msg),
         onHostClosed: (reason, canRetry = false) => {
           if (!canRetry) {
@@ -172,7 +270,7 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
       clientRef.current = client;
       return client;
     },
-    [pushEmote],
+    [],
   );
 
   useEffect(() => {
@@ -220,63 +318,324 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
     }
   }, [gameState]);
 
-  // Callout burst & getaran meja saat kartu aksi/UNO dimainkan
-  useEffect(() => {
-    if (!gameState || gameState.phase === 'waiting') {
+  // Callout burst, lintasan kartu terbang & VFX meja saat aksi terjadi (dijalankan sinkron sebelum paint)
+  useLayoutEffect(() => {
+    const buildCounts = (s: UnoSanitizedState) => {
+      const counts: Record<string, number> = {};
+      for (const p of s.players) {
+        counts[p.id] = p.cardCount;
+      }
+      return counts;
+    };
+
+    if (!gameState || gameState.phase !== 'playing') {
       lastSeqRef.current = null;
+      prevSnapshotRef.current = null;
+      pendingPlayFlightRef.current = null;
+      drawFlightTargetRef.current.clear();
+      drawRevealCardRef.current.clear();
       setCallout(null);
       setTableShaking(false);
+      setHeldDiscard(null);
+      setImpactRing(null);
+      setColorWave(null);
+      setBumpedPlayerId(null);
+      setHiddenHandIds(new Set());
+      setFlights([]);
       return;
     }
-    if (lastSeqRef.current === null) {
+
+    const currSnapshot = {
+      topCard: gameState.topCard,
+      discardPreview: gameState.discardPreview,
+      activeColor: gameState.activeColor,
+      playerCounts: buildCounts(gameState),
+      myHandIds: new Set(gameState.myHand.map((c) => c.id)),
+    };
+
+    if (lastSeqRef.current === null || !prevSnapshotRef.current) {
       lastSeqRef.current = gameState.lastActionSeq;
+      prevSnapshotRef.current = currSnapshot;
       return;
     }
+
+    const prevSnap = prevSnapshotRef.current;
     if (gameState.lastActionSeq <= lastSeqRef.current || !gameState.lastAction) {
+      prevSnapshotRef.current = currSnapshot;
       return;
     }
+
     lastSeqRef.current = gameState.lastActionSeq;
+    prevSnapshotRef.current = currSnapshot;
     const act = gameState.lastAction;
 
+    // 1. Callout teks & getar meja
     let burstText: string | null = null;
     let burstTone: 'red' | 'amber' | 'sky' | 'emerald' = 'amber';
     let shouldShake = false;
 
     if (act.type === 'catch_uno') {
-      burstText = 'TERTANGKAP! +2 😱';
+      burstText = 'TERTANGKAP +2';
       burstTone = 'red';
       shouldShake = true;
     } else if (act.type === 'play_uno' || act.type === 'call_uno') {
-      burstText = 'UNO!! 🎉';
+      burstText = 'UNO!';
       burstTone = 'amber';
     } else if (act.card?.value === 'wild4') {
-      burstText = 'WILD +4! 🔥';
+      burstText = 'WILD +4';
       burstTone = 'red';
       shouldShake = true;
     } else if (act.card?.value === 'draw2') {
-      burstText = '+2! ⚡';
+      burstText = '+2';
       burstTone = 'red';
       shouldShake = true;
     } else if (act.card?.value === 'skip') {
-      burstText = 'SKIP! ⊘';
+      burstText = 'SKIP';
       burstTone = 'sky';
     } else if (act.card?.value === 'reverse') {
-      burstText = 'REVERSE! ⇄';
+      burstText = 'REVERSE';
       burstTone = 'emerald';
     } else if (act.type === 'draw_penalty') {
       shouldShake = true;
     }
 
-    const timers: ReturnType<typeof setTimeout>[] = [];
     if (burstText) {
       setCallout({ id: act.seq, text: burstText, tone: burstTone });
-      timers.push(setTimeout(() => setCallout(null), 1250));
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+      calloutTimerRef.current = setTimeout(() => setCallout(null), 1250);
     }
     if (shouldShake) {
       setTableShaking(true);
-      timers.push(setTimeout(() => setTableShaking(false), 360));
+      if (shakeTableTimerRef.current) clearTimeout(shakeTableTimerRef.current);
+      shakeTableTimerRef.current = setTimeout(() => setTableShaking(false), 360);
     }
-    return () => timers.forEach(clearTimeout);
+
+    // 2. Lintasan kartu terbang (lempar ke buang / ambil dari dek)
+    const tableRect = tableRef.current?.getBoundingClientRect();
+    const fallbackCenter = tableRect
+      ? getRectCenter(tableRect)
+      : { x: window.innerWidth / 2, y: window.innerHeight * 0.45 };
+    const discardRect = discardPileRef.current?.getBoundingClientRect();
+    const drawRect = drawPileRef.current?.getBoundingClientRect();
+    const handRect = handAreaRef.current?.getBoundingClientRect();
+
+    const discardCenter = discardRect ? getRectCenter(discardRect) : fallbackCenter;
+    const drawCenter = drawRect
+      ? getRectCenter(drawRect)
+      : { x: fallbackCenter.x - 70, y: fallbackCenter.y };
+    const handCenter = handRect
+      ? getRectCenter(handRect)
+      : { x: window.innerWidth / 2, y: window.innerHeight * 0.84 };
+
+    const activeHex = UNO_COLOR_META[gameState.activeColor].bg;
+
+    if (
+      (act.type === 'play' || act.type === 'play_uno' || act.type === 'round_win') &&
+      act.card
+    ) {
+      const playedCard = act.card;
+      const isMe = act.playerId === gameState.myPlayerId;
+      let startPt: { x: number; y: number };
+      let startRot = isMe ? -4 : -12;
+      if (isMe) {
+        const clicked = lastClickedCardRectRef.current;
+        if (clicked && clicked.cardId === playedCard.id && Date.now() - clicked.ts < 15000) {
+          startPt = getRectCenter(clicked.rect);
+          startRot = clicked.tiltDeg;
+          lastClickedCardRectRef.current = null;
+        } else {
+          startPt = handCenter;
+        }
+      } else {
+        const oppEl = opponentRefsMap.current.get(act.playerId);
+        startPt = oppEl
+          ? getRectCenter(oppEl.getBoundingClientRect())
+          : { x: fallbackCenter.x, y: Math.max(48, fallbackCenter.y - 160) };
+      }
+
+      const restRot = getCardRestAngle(playedCard.id);
+      const flightId = `play-${act.seq}-${playedCard.id}`;
+      const newFlight: UnoFlyingCard = {
+        id: flightId,
+        kind: 'play',
+        card: playedCard,
+        size: 'lg',
+        fromX: startPt.x,
+        fromY: startPt.y,
+        toX: discardCenter.x,
+        toY: discardCenter.y,
+        arcLift: isMe ? 54 : 38,
+        curveX: isMe
+          ? startPt.x < discardCenter.x
+            ? -24
+            : 24
+          : startPt.x < discardCenter.x
+            ? -20
+            : 20,
+        fromScale: isMe ? 0.84 : 0.48,
+        toScale: 1,
+        fromRot: startRot,
+        toRot: restRot,
+        flipIn: !isMe,
+        durationMs: 410,
+        delayMs: 0,
+      };
+
+      // Sinkronkan pergantian tumpukan buang tepat saat kartu terbang mendarat di onFlightComplete
+      pendingPlayFlightRef.current = {
+        flightId,
+        seq: act.seq,
+        colorHex: activeHex,
+      };
+      setHeldDiscard({
+        topCard: prevSnap.topCard,
+        discardPreview: prevSnap.discardPreview,
+      });
+      setFlights((cur) => [...cur.slice(-8), newFlight]);
+
+      if (gameState.activeColor !== prevSnap.activeColor || playedCard.color === 'wild') {
+        setColorWave({ id: act.seq, color: activeHex });
+        if (colorWaveTimerRef.current) clearTimeout(colorWaveTimerRef.current);
+        colorWaveTimerRef.current = setTimeout(() => setColorWave(null), 650);
+      }
+
+      if (!isMe) {
+        setBumpedPlayerId(act.playerId);
+        if (bumpedTimerRef.current) clearTimeout(bumpedTimerRef.current);
+        bumpedTimerRef.current = setTimeout(() => setBumpedPlayerId(null), 260);
+      }
+    } else if (
+      act.type === 'draw' ||
+      act.type === 'draw_penalty' ||
+      act.type === 'catch_uno'
+    ) {
+      let drawTargetId = act.playerId;
+      if (act.type === 'catch_uno') {
+        const caughtPlayer = gameState.players.find(
+          (p) => (currSnapshot.playerCounts[p.id] ?? 0) > (prevSnap.playerCounts[p.id] ?? 0),
+        );
+        if (caughtPlayer) drawTargetId = caughtPlayer.id;
+      }
+
+      const prevCount = prevSnap.playerCounts[drawTargetId] ?? 0;
+      const nextCount = currSnapshot.playerCounts[drawTargetId] ?? prevCount + 1;
+      const drawnCount = Math.max(1, Math.min(6, nextCount - prevCount || 1));
+
+      const isTargetMe = drawTargetId === gameState.myPlayerId;
+      if (isTargetMe) {
+        const addedCards = gameState.myHand
+          .filter((c) => !prevSnap.myHandIds.has(c.id))
+          .slice(0, 6);
+
+        if (addedCards.length > 0) {
+          const addedIds = addedCards.map((c) => c.id);
+          setHiddenHandIds((cur) => new Set([...cur, ...addedIds]));
+          setDeckRecoilSeq((n) => n + 1);
+
+          const renderedHand = sortHandRef.current
+            ? sortUnoHand(gameState.myHand)
+            : gameState.myHand;
+          const handEl = handAreaRef.current;
+
+          if (handEl && handEl.scrollWidth > handEl.clientWidth) {
+            const firstSlot = handCardRefsMap.current.get(addedCards[0].id);
+            if (firstSlot) {
+              const vp = handEl.getBoundingClientRect();
+              const fr = firstSlot.getBoundingClientRect();
+              if (fr.left < vp.left || fr.right > vp.right) {
+                const offsetInScroll = fr.left - vp.left + handEl.scrollLeft;
+                handEl.scrollLeft = Math.max(
+                  0,
+                  offsetInScroll - handEl.clientWidth / 2 + fr.width / 2,
+                );
+              }
+            }
+          }
+
+          const freshHandRect = handEl?.getBoundingClientRect() ?? handRect;
+          const fallbackX = freshHandRect
+            ? freshHandRect.left + freshHandRect.width / 2
+            : window.innerWidth / 2;
+          const fallbackY = freshHandRect
+            ? freshHandRect.top + freshHandRect.height / 2 + 6
+            : window.innerHeight * 0.84;
+
+          const indexById = new Map(renderedHand.map((c, idx) => [c.id, idx]));
+          const spawned: UnoFlyingCard[] = [];
+
+          addedCards.forEach((card, i) => {
+            const fid = `draw-${act.seq}-${card.id}`;
+            const slotEl = handCardRefsMap.current.get(card.id);
+            const cardTargetEl =
+              (slotEl?.firstElementChild as HTMLElement | null) ?? slotEl;
+            const slotRect = cardTargetEl?.getBoundingClientRect();
+            const targetX = slotRect ? slotRect.left + slotRect.width / 2 : fallbackX;
+            const targetY = slotRect ? slotRect.top + slotRect.height / 2 : fallbackY;
+            const handIdx = indexById.get(card.id) ?? renderedHand.length - 1;
+            const centerOffset = handIdx - (renderedHand.length - 1) / 2;
+            const targetRot = Math.max(-5.5, Math.min(5.5, centerOffset * 0.95));
+
+            drawRevealCardRef.current.set(fid, card.id);
+            spawned.push({
+              id: fid,
+              kind: 'draw',
+              faceDown: true,
+              flipRevealCard: card,
+              size: 'md',
+              fromX: drawCenter.x,
+              fromY: drawCenter.y,
+              toX: targetX,
+              toY: targetY,
+              arcLift: 40,
+              curveX: targetX >= drawCenter.x ? 22 : -22,
+              fromScale: 0.96,
+              toScale: 1,
+              fromRot: -6,
+              toRot: targetRot,
+              durationMs: addedCards.length === 1 ? 620 : 520,
+              delayMs: i * 90,
+            });
+          });
+
+          setFlights((cur) => [...cur.slice(-8), ...spawned]);
+        }
+      } else {
+        const oppEl = opponentRefsMap.current.get(drawTargetId);
+        const targetCenter = oppEl
+          ? getRectCenter(oppEl.getBoundingClientRect())
+          : { x: fallbackCenter.x, y: Math.max(48, fallbackCenter.y - 160) };
+
+        const spawned: UnoFlyingCard[] = [];
+        for (let i = 0; i < drawnCount; i++) {
+          const spread = (i - (drawnCount - 1) / 2) * 8;
+          const fid = `draw-${act.seq}-${i}`;
+          if (i === drawnCount - 1) {
+            drawFlightTargetRef.current.set(fid, drawTargetId);
+          }
+          spawned.push({
+            id: fid,
+            kind: 'draw',
+            faceDown: true,
+            size: 'sm',
+            fromX: drawCenter.x,
+            fromY: drawCenter.y,
+            toX: targetCenter.x + spread,
+            toY: targetCenter.y,
+            arcLift: 26,
+            curveX: (i - (drawnCount - 1) / 2) * 14 + 16,
+            fromScale: 0.92,
+            toScale: 0.48,
+            fromRot: -4,
+            toRot: (i - (drawnCount - 1) / 2) * 7,
+            durationMs: 360,
+            delayMs: i * 70,
+          });
+        }
+
+        setDeckRecoilSeq((n) => n + 1);
+        setFlights((cur) => [...cur.slice(-8), ...spawned]);
+      }
+    }
   }, [gameState]);
 
   const handleSubmitBot = (e: FormEvent) => {
@@ -419,6 +778,19 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
       }
       return;
     }
+    const cardEl = handCardRefsMap.current.get(card.id);
+    if (cardEl) {
+      const idx = displayedHand.findIndex((c) => c.id === card.id);
+      const centerOffset = idx >= 0 ? idx - (displayedHand.length - 1) / 2 : 0;
+      const tiltDeg = Math.max(-5.5, Math.min(5.5, centerOffset * 0.95));
+      const visualEl = (cardEl.firstElementChild as HTMLElement | null) ?? cardEl;
+      lastClickedCardRectRef.current = {
+        cardId: card.id,
+        rect: visualEl.getBoundingClientRect(),
+        tiltDeg,
+        ts: Date.now(),
+      };
+    }
     if (card.color === 'wild') {
       setPendingWildCard(card);
       return;
@@ -427,15 +799,6 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
       hostRef.current?.playCard(card.id);
     } else {
       clientRef.current?.playCard(card.id);
-    }
-  };
-
-  const handleSendEmote = (emoji: string) => {
-    playGameCues(['chip']);
-    if (role === 'host') {
-      hostRef.current?.sendEmote(emoji);
-    } else {
-      clientRef.current?.sendEmote(emoji);
     }
   };
 
@@ -565,6 +928,10 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
 
   const canDraw = isMyTurn && !gameState.drawnCardId;
   const canPass = isMyTurn && Boolean(gameState.drawnCardId);
+  const effectiveDiscardPreview = heldDiscard
+    ? heldDiscard.discardPreview
+    : gameState.discardPreview;
+  const effectiveTopCard = heldDiscard ? heldDiscard.topCard : gameState.topCard;
   const modeSummary =
     gameState.settings.matchMode === 'single_round'
       ? '1 Ronde Cepat'
@@ -578,7 +945,6 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
         details={modeSummary}
         connection={isBotRoom ? undefined : connectionStatus}
         sticky
-        onBack={handleGoHome}
         onCopy={
           isBotRoom ? undefined : () => copyText(buildUnoShareUrl(gameState.roomCode), 'link')
         }
@@ -641,11 +1007,15 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
             return (
               <div
                 key={opp.id}
+                ref={(el) => {
+                  if (el) opponentRefsMap.current.set(opp.id, el);
+                  else opponentRefsMap.current.delete(opp.id);
+                }}
                 className={`min-w-[8.75rem] flex-1 max-w-[16rem] rounded-xl border bg-white px-3 py-2 shadow-xs transition-colors ${
                   isOppTurn
                     ? 'border-amber-500 ring-2 ring-amber-400/70'
                     : 'border-slate-200'
-                }`}
+                } ${bumpedPlayerId === opp.id ? 'uno-badge-bump' : ''}`}
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -698,24 +1068,20 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
 
         {/* Meja Tengah: Status, Dek Ambil, & Tumpukan Buang */}
         <section
+          ref={tableRef}
           className="game-playing-surface relative flex-1 min-h-[16rem] rounded-2xl border p-4 sm:p-6 text-white flex flex-col items-center justify-center gap-4 overflow-hidden"
           style={{
-            backgroundImage: `radial-gradient(circle at 60% 50%, ${activeColorMeta.bg}33, transparent 58%)`,
+            background: `radial-gradient(circle at 60% 48%, ${activeColorMeta.bg}38 0%, transparent 56%), radial-gradient(ellipse at 55% 20%, #2d5a4b 0%, #16372e 74%)`,
           }}
         >
-          {/* Gelembung Emote Melayang */}
-          {activeEmotes.length > 0 && (
-            <div className="pointer-events-none absolute top-3 right-3 z-30 flex flex-col items-end gap-1.5">
-              {activeEmotes.map((em) => (
-                <div
-                  key={em.id}
-                  className="float-up-fade rounded-full bg-white/95 px-3 py-1 text-xs sm:text-sm font-extrabold text-slate-900 shadow-lg border border-slate-200 flex items-center gap-1.5"
-                >
-                  <span className="text-base sm:text-lg leading-none">{em.emoji}</span>
-                  <span>{em.playerName}</span>
-                </div>
-              ))}
-            </div>
+          {/* Gelombang percikan warna saat warna aktif berubah */}
+          {colorWave && (
+            <span
+              key={colorWave.id}
+              aria-hidden="true"
+              style={{ backgroundColor: colorWave.color }}
+              className="pointer-events-none absolute top-1/2 left-1/2 z-0 w-72 h-72 rounded-full blur-xl uno-color-wave"
+            />
           )}
 
           {/* Callout Burst Aksi Dramatis */}
@@ -777,18 +1143,34 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
           </div>
 
           {/* Tumpukan Dek & Buang */}
-          <div className="flex items-center justify-center gap-6 sm:gap-10 py-1">
-            {/* Dek Ambil Kartu */}
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="relative">
+          <div className="relative z-10 flex items-center justify-center gap-6 sm:gap-12 py-2">
+            {/* Dek Ambil Kartu (dengan ketebalan tumpukan 3D fisik) */}
+            <div className="relative z-10 flex flex-col items-center gap-1.5">
+              <div
+                key={`draw-${deckRecoilSeq}`}
+                ref={drawPileRef}
+                className={`relative rounded-2xl ${canDraw ? 'uno-deck-glow' : ''} ${
+                  deckRecoilSeq > 0 ? 'uno-deck-recoil' : ''
+                }`}
+              >
+                {/* Lapisan tumpukan dek bawah */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 translate-x-[-4px] translate-y-[5px] rounded-2xl bg-[#0F172A] border border-slate-500/80 opacity-85"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 translate-x-[-2px] translate-y-[2.5px] rounded-2xl bg-[#0F172A] border border-slate-400/90 opacity-95"
+                />
                 <UnoCardView
                   faceDown
                   size="lg"
                   disabled={!canDraw}
                   onClick={canDraw ? handleDrawCard : undefined}
+                  className="relative z-10"
                 />
                 {gameState.pendingDrawCount > 0 && canDraw && (
-                  <span className="pointer-events-none absolute -top-2 -right-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-black text-white shadow">
+                  <span className="pointer-events-none absolute -top-2 -right-2 z-20 rounded-full bg-red-600 px-2 py-0.5 text-xs font-black text-white shadow">
                     +{gameState.pendingDrawCount}
                   </span>
                 )}
@@ -803,31 +1185,49 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
             </div>
 
             {/* Tumpukan Buang */}
-            <div className="flex flex-col items-center gap-1.5">
-              <div className={`relative ${tableShaking ? 'table-shake' : ''}`}>
-                {gameState.discardPreview.slice(0, -1).map((prevCard, idx, arr) => {
-                  const offset = (arr.length - idx) * 3;
+            <div className="relative z-10 flex flex-col items-center gap-1.5">
+              <div
+                ref={discardPileRef}
+                className={`relative ${tableShaking ? 'table-shake' : ''}`}
+              >
+                {impactRing && (
+                  <span
+                    key={impactRing.id}
+                    aria-hidden="true"
+                    style={{
+                      borderColor: impactRing.color,
+                      boxShadow: `0 0 24px ${impactRing.color}`,
+                    }}
+                    className="pointer-events-none absolute -inset-2 z-0 rounded-3xl border-[4px] uno-impact-ring"
+                  />
+                )}
+                {effectiveDiscardPreview.slice(0, -1).map((prevCard, idx) => {
+                  const offset = (effectiveDiscardPreview.length - 1 - idx) * 2.5;
+                  const angle = getCardRestAngle(prevCard.id);
                   return (
                     <div
                       key={prevCard.id}
                       aria-hidden="true"
                       style={{
-                        transform: `translate(${-offset}px, ${offset * 0.5}px) rotate(${
-                          idx % 2 === 0 ? -4 : 4
-                        }deg)`,
+                        transform: `translate(${-offset}px, ${offset * 0.5}px) rotate(${angle}deg)`,
                       }}
-                      className="pointer-events-none absolute inset-0 opacity-65"
+                      className="pointer-events-none absolute inset-0 opacity-75"
                     >
                       <UnoCardView card={prevCard} size="lg" />
                     </div>
                   );
                 })}
-                {gameState.topCard && (
+                {effectiveTopCard && (
                   <div
-                    key={`${gameState.topCard.id}-${gameState.lastActionSeq}`}
-                    className="relative z-10 uno-card-drop"
+                    key={`${effectiveTopCard.id}-${slapSeq}`}
+                    style={{
+                      transform: `rotate(${getCardRestAngle(effectiveTopCard.id)}deg)`,
+                    }}
+                    className="relative z-10"
                   >
-                    <UnoCardView card={gameState.topCard} size="lg" />
+                    <div className={slapSeq > 0 ? 'uno-card-slap' : 'uno-card-drop'}>
+                      <UnoCardView card={effectiveTopCard} size="lg" />
+                    </div>
                   </div>
                 )}
               </div>
@@ -929,20 +1329,6 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
               >
                 {sortHandEnabled ? 'Urut Warna ✓' : 'Urutkan'}
               </button>
-
-              <div className="flex items-center gap-1 rounded-lg bg-slate-100 px-1.5 py-1">
-                {UNO_EMOTES.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => handleSendEmote(emoji)}
-                    aria-label={`Kirim reaksi ${emoji}`}
-                    className="h-7 w-7 rounded-md hover:bg-white active:scale-90 text-sm transition-transform cursor-pointer"
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 
@@ -960,21 +1346,36 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
           )}
 
           {/* Deretan Kartu Tangan */}
-          <div className="mt-2 flex items-end overflow-x-auto pt-6 pb-2 px-2">
-            {displayedHand.map((card) => {
+          <div
+            ref={handAreaRef}
+            className="mt-2 flex items-end overflow-x-auto pt-7 pb-2 px-2"
+          >
+            {displayedHand.map((card, idx) => {
               const isPlayable = playableSet.has(card.id);
+              const centerOffset = idx - (displayedHand.length - 1) / 2;
+              const fanTiltDeg = Math.max(-5.5, Math.min(5.5, centerOffset * 0.95));
               return (
-                <UnoCardView
+                <div
                   key={card.id}
-                  card={card}
-                  size="md"
-                  playable={isPlayable}
-                  shaking={shakingCardId === card.id}
-                  isNew={card.id === gameState.drawnCardId}
-                  disabled={gameState.phase !== 'playing'}
-                  onClick={() => handlePlayCard(card)}
-                  className="-ml-2 sm:-ml-1.5 first:ml-0 hover:z-20"
-                />
+                  ref={(el) => {
+                    if (el) handCardRefsMap.current.set(card.id, el);
+                    else handCardRefsMap.current.delete(card.id);
+                  }}
+                  style={{ transform: `rotate(${fanTiltDeg}deg)` }}
+                  className={`-ml-2 sm:-ml-1.5 first:ml-0 hover:z-20 hover:!rotate-0 transition-transform duration-150 shrink-0 ${
+                    hiddenHandIds.has(card.id) ? 'opacity-0 pointer-events-none' : ''
+                  }`}
+                >
+                  <UnoCardView
+                    card={card}
+                    size="md"
+                    playable={isPlayable}
+                    shaking={shakingCardId === card.id}
+                    isNew={card.id === gameState.drawnCardId}
+                    disabled={gameState.phase !== 'playing'}
+                    onClick={() => handlePlayCard(card)}
+                  />
+                </div>
               );
             })}
           </div>
@@ -994,6 +1395,8 @@ export function UnoApp({ onBackToHome, initialRoomCode = '' }: UnoAppProps) {
         onPlayAgain={() => hostRef.current?.playAgain()}
         onLeave={handleLeaveRoom}
       />
+
+      <UnoFlightOverlay flights={flights} onFlightComplete={handleFlightComplete} />
     </div>
   );
 }

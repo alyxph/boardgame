@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   TEAM_LABELS,
   type BoardCell,
@@ -8,6 +9,7 @@ import {
 import { formatCardLabel, hasAnyLegalMove, isDeadCard } from '../game/rules';
 import { isOneEyedJack, isTwoEyedJack } from '../game/deck';
 import { CardView } from './CardView';
+import { DrawFlipOverlay, type DrawFlipFlight } from './DrawFlipOverlay';
 import { playGameCues, unlockGameAudio } from '../audio/gameAudio';
 
 interface PlayerHandProps {
@@ -44,6 +46,20 @@ function getFanOverlapClass(count: number): string {
   return '-ml-[12px] sm:-ml-[10px]';
 }
 
+function SequenceCardBack() {
+  return (
+    <div className="w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] rounded-lg bg-[#183B56] border-2 border-white p-1.5 shadow-2xl flex items-center justify-center">
+      <div className="w-full h-full rounded-[5px] border border-amber-300/60 bg-gradient-to-br from-[#1e496b] to-[#0f2940] flex items-center justify-center relative overflow-hidden">
+        <div className="w-8 h-8 sm:w-9 sm:h-9 rotate-45 rounded-[4px] border-2 border-amber-300/80 bg-amber-400/15 flex items-center justify-center">
+          <span className="-rotate-45 text-[10px] sm:text-xs font-black tracking-tight text-amber-300">
+            SEQ
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function PlayerHand({
   board,
   hand,
@@ -64,6 +80,104 @@ export function PlayerHand({
   onExchangeDeadCard,
   onPassTurn,
 }: PlayerHandProps) {
+  const dockRef = useRef<HTMLElement | null>(null);
+  const cardRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevHandIdsRef = useRef<Set<string> | null>(null);
+  const flightCardMapRef = useRef<Map<string, string>>(new Map());
+  const rafRef = useRef<number | null>(null);
+
+  const [flights, setFlights] = useState<DrawFlipFlight[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const handleFlightComplete = useCallback((flightId: string) => {
+    setFlights((cur) => cur.filter((f) => f.id !== flightId));
+    const cardId = flightCardMapRef.current.get(flightId);
+    if (cardId) {
+      flightCardMapRef.current.delete(flightId);
+      setHiddenIds((cur) => {
+        if (!cur.has(cardId)) return cur;
+        const next = new Set(cur);
+        next.delete(cardId);
+        return next;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const nextIds = new Set(hand.map((c) => c.id));
+    if (isFinished || hand.length === 0) {
+      prevHandIdsRef.current = nextIds;
+      flightCardMapRef.current.clear();
+      setFlights([]);
+      setHiddenIds(new Set());
+      return;
+    }
+
+    const prevIds = prevHandIdsRef.current;
+    prevHandIdsRef.current = nextIds;
+    if (!prevIds || prevIds.size === 0) return;
+
+    const addedCards = hand.filter((c) => !prevIds.has(c.id));
+    if (addedCards.length === 0 || addedCards.length > 2) return;
+
+    const addedIds = addedCards.map((c) => c.id);
+    setHiddenIds((cur) => new Set([...cur, ...addedIds]));
+
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    const totalNow = hand.length;
+    const midNow = (totalNow - 1) / 2;
+    const stepNow =
+      totalNow >= 7 ? 5 : totalNow === 6 ? 5.8 : totalNow === 5 ? 6.5 : 7.5;
+
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const dockRect = dockRef.current?.getBoundingClientRect();
+      const originX = window.innerWidth / 2;
+      const originY = dockRect
+        ? Math.max(90, dockRect.top - 150)
+        : window.innerHeight * 0.42;
+
+      const spawned: DrawFlipFlight[] = [];
+      addedCards.forEach((card, i) => {
+        const slotEl = cardRefsMap.current.get(card.id);
+        const slotRect = slotEl?.getBoundingClientRect();
+        const targetX = slotRect ? slotRect.left + slotRect.width / 2 : window.innerWidth - 70;
+        const targetY = slotRect ? slotRect.top + slotRect.height / 2 : window.innerHeight - 90;
+        const idx = hand.findIndex((c) => c.id === card.id);
+        const angle = idx >= 0 ? (idx - midNow) * stepNow : 0;
+        const fid = `seq-draw-${card.id}-${Date.now()}`;
+        flightCardMapRef.current.set(fid, card.id);
+
+        spawned.push({
+          id: fid,
+          fromX: originX,
+          fromY: originY,
+          toX: targetX,
+          toY: targetY,
+          arcLift: 42,
+          curveX: 26,
+          fromScale: 0.85,
+          toScale: 1,
+          fromRot: -6,
+          toRot: angle,
+          durationMs: 620,
+          delayMs: i * 90,
+          shadowClassName: 'w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] rounded-lg',
+          backFace: <SequenceCardBack />,
+          frontFace: <CardView card={card} />,
+        });
+      });
+
+      setFlights((cur) => [...cur.slice(-4), ...spawned]);
+    });
+  }, [hand, isFinished]);
+
   const selectedCard = hand.find((c) => c.id === selectedCardId) ?? null;
   const deadCards = hand.filter((c) => isDeadCard(board, c));
   const selectedIsDead = selectedCard ? isDeadCard(board, selectedCard) : false;
@@ -119,6 +233,7 @@ export function PlayerHand({
 
   return (
     <section
+      ref={dockRef}
       aria-label="Kartu di tangan Anda"
       className={`game-dock relative z-20 shrink-0 overflow-visible ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] lg:rounded-xl lg:border lg:p-4`}
     >
@@ -241,32 +356,45 @@ export function PlayerHand({
               const arcY = offset * offset * (total >= 6 ? 2.2 : 2.8);
 
               return (
-                <CardView
+                <div
                   key={card.id}
-                  card={card}
-                  selected={selected}
-                  isDead={dead}
-                  onClick={() => {
-                    unlockGameAudio();
-                    playGameCues(['paper']);
-                    onSelectCard(selected ? null : card.id);
+                  ref={(el) => {
+                    if (el) cardRefsMap.current.set(card.id, el);
+                    else cardRefsMap.current.delete(card.id);
                   }}
+                  style={{ zIndex: selected ? 40 : index + 1 }}
                   className={[
-                    'transition-all duration-200 ease-out origin-[50%_85%]',
+                    'relative shrink-0',
                     index > 0 ? overlapClass : '',
-                    !selected ? 'hover:brightness-[1.01]' : '',
+                    hiddenIds.has(card.id) ? 'opacity-0 pointer-events-none' : '',
                   ].join(' ')}
-                  style={{
-                    transform: selected
+                >
+                  <CardView
+                    card={card}
+                    selected={selected}
+                    isDead={dead}
+                    onClick={() => {
+                      unlockGameAudio();
+                      playGameCues(['paper']);
+                      onSelectCard(selected ? null : card.id);
+                    }}
+                    className={[
+                      'transition-all duration-200 ease-out origin-[50%_85%]',
+                      !selected ? 'hover:brightness-[1.01]' : '',
+                    ].join(' ')}
+                    style={{
+                      transform: selected
                         ? 'translateY(-20px) rotate(0deg) scale(1.13)'
                         : `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
-                    zIndex: selected ? 40 : index + 1,
-                  }}
-                />
+                    }}
+                  />
+                </div>
               );
             })
           )}
         </div>
+
+      <DrawFlipOverlay flights={flights} onComplete={handleFlightComplete} />
     </section>
   );
 }

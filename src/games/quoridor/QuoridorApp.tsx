@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PlayWaitingRoom } from '../../components/PlaySetup';
+import { GameResultSplash } from '../../components/GameResultSplash';
 import { useGameGuideOnStart } from '../../components/GameGuide';
 import { useGameSounds } from '../../audio/useGameSounds';
 import type { GameCue } from '../../audio/gameAudio';
@@ -583,7 +584,6 @@ export function QuoridorApp({
         }
         onCopyLink={() => copyToClipboard(buildQRDShareUrl(gameState.roomCode), 'link')}
         onLeaveRoom={handleLeaveRoom}
-        onGoHome={handleGoHome}
       />
 
       {/* Canvas 3D Three.js memenuhi seluruh area tengah viewport */}
@@ -646,52 +646,60 @@ export function QuoridorApp({
 
       {/* Modal Kemenangan */}
       {gameState.phase === 'finished' && winner && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Hasil Akhir Permainan Quoridor"
-          className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4"
+        <GameResultSplash
+          eventKey={`qrd-${winner.id}-${gameState.turnNumber}`}
+          outcome={winner.id === myId ? 'victory' : 'defeat'}
+          sublabel="Juara Quoridor"
+          winnerName={winner.name}
+          badgeText={`${gameState.turnNumber} Giliran`}
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full p-6 space-y-4 text-center">
-            <div className="space-y-1">
-              <span
-                className={`inline-block text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full text-white ${QUORIDOR_COLOR_META[winner.color].dotClass}`}
-              >
-                Permainan Selesai
-              </span>
-              <h2 className="text-xl font-extrabold text-[#183B56] pt-1">
-                {winner.name} Menang!
-              </h2>
-              <p className="text-xs text-slate-600">
-                Berhasil menyeberangi labirin menuju garis finish dalam {gameState.turnNumber}{' '}
-                giliran.
-              </p>
-            </div>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hasil Akhir Permainan Quoridor"
+            className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4"
+          >
+            <div className="card-flip-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full p-6 space-y-4 text-center">
+              <div className="space-y-1">
+                <span
+                  className={`inline-block text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full text-white ${QUORIDOR_COLOR_META[winner.color].dotClass}`}
+                >
+                  Permainan Selesai
+                </span>
+                <h2 className="text-xl font-extrabold text-[#183B56] pt-1">
+                  {winner.name} Menang!
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Berhasil menyeberangi labirin menuju garis finish dalam {gameState.turnNumber}{' '}
+                  giliran.
+                </p>
+              </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              {role === 'host' ? (
+              <div className="flex flex-col sm:flex-row gap-2">
+                {role === 'host' ? (
+                  <button
+                    type="button"
+                    onClick={() => hostRef.current?.hostPlayAgain()}
+                    className="flex-1 min-h-[42px] rounded-xl bg-[#183B56] hover:bg-[#122D42] text-white text-sm font-bold px-4"
+                  >
+                    Main Lagi
+                  </button>
+                ) : (
+                  <p className="flex-1 text-xs text-slate-600 self-center">
+                    Menunggu Host memulai ulang...
+                  </p>
+                )}
                 <button
                   type="button"
-                  onClick={() => hostRef.current?.hostPlayAgain()}
-                  className="flex-1 min-h-[42px] rounded-xl bg-[#183B56] hover:bg-[#122D42] text-white text-sm font-bold px-4"
+                  onClick={handleLeaveRoom}
+                  className="min-h-[42px] rounded-xl border border-slate-300 text-[#183B56] text-xs font-bold px-4 hover:bg-slate-50"
                 >
-                  Main Lagi
+                  Keluar Room
                 </button>
-              ) : (
-                <p className="flex-1 text-xs text-slate-600 self-center">
-                  Menunggu Host memulai ulang...
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={handleLeaveRoom}
-                className="min-h-[42px] rounded-xl border border-slate-300 text-[#183B56] text-xs font-bold px-4 hover:bg-slate-50"
-              >
-                Keluar Room
-              </button>
+              </div>
             </div>
           </div>
-        </div>
+        </GameResultSplash>
       )}
     </div>
   );

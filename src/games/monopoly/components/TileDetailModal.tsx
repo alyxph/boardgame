@@ -6,6 +6,7 @@ import {
   ownsFullColorGroup,
 } from '../rules';
 import type { MonopolySanitizedState } from '../types';
+import { LandmarkIcon } from './MonopolyIcons';
 import { TileIllustrationSvg } from './TileIllustrationSvg';
 
 interface TileDetailModalProps {
@@ -65,8 +66,9 @@ export function TileDetailModal({
                 {tile.name}
               </h2>
               {tile.landmarkName && (
-                <div className="text-[11px] font-bold opacity-90">
-                  🏛️ Landmark: {tile.landmarkName}
+                <div className="text-[11px] font-bold opacity-90 inline-flex items-center gap-1">
+                  <LandmarkIcon className="w-3 h-3" />
+                  <span>Landmark: {tile.landmarkName}</span>
                 </div>
               )}
             </div>
@@ -120,7 +122,10 @@ export function TileDetailModal({
                 </span>
               </div>
               <div className="flex justify-between text-amber-700 font-extrabold">
-                <span>Sewa Landmark 🏛️</span>
+                <span className="inline-flex items-center gap-1">
+                  <LandmarkIcon className="w-3.5 h-3.5" />
+                  <span>Sewa Landmark</span>
+                </span>
                 <span>${tile.rents[5]}</span>
               </div>
               <div className="flex justify-between pt-1.5 border-t border-slate-200">
@@ -132,7 +137,7 @@ export function TileDetailModal({
                   <span>Status Bangunan</span>
                   <span>
                     {own.houses === 5
-                      ? `🏛️ Landmark (${tile.landmarkName ?? 'Kebal Ambil Alih'})`
+                      ? `Landmark (${tile.landmarkName ?? 'Kebal Ambil Alih'})`
                       : getBuildingLabel(own.houses)}
                   </span>
                 </div>
@@ -160,11 +165,11 @@ export function TileDetailModal({
           {tile.kind === 'railroad' && (
             <div className="space-y-1 text-xs sm:text-sm">
               <div className="flex justify-between">
-                <span>1 Stasiun / Bandara</span>
+                <span>1 Pulau Wisata</span>
                 <span className="font-bold">$25</span>
               </div>
               <div className="flex justify-between">
-                <span>2 / 3 / 4 Transportasi</span>
+                <span>2 / 3 / 4 Pulau Wisata</span>
                 <span className="font-bold">$50 / $100 / $200</span>
               </div>
             </div>

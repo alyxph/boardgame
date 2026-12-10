@@ -37,7 +37,6 @@ interface GameHeaderProps {
   sticky?: boolean;
   sound?: boolean;
   action?: HeaderAction;
-  onBack?: () => void;
   onCopy?: () => void;
   onInfo?: () => void;
   onLeave?: () => void;
@@ -47,7 +46,7 @@ interface GameHeaderProps {
 
 export function GameHeader({
   title, room, details, connection, sticky = false, sound = true, action,
-  onBack, onCopy, onInfo, onLeave, leaveLabel = 'Keluar', children,
+  onCopy, onInfo, onLeave, leaveLabel = 'Keluar', children,
 }: GameHeaderProps) {
   const connectionLabel = connection && {
     idle: 'Belum terhubung',
@@ -61,11 +60,7 @@ export function GameHeader({
     <header className={`game-header${sticky ? ' game-header-sticky' : ''}`}>
       <div className="game-header-bar">
         <div className="game-header-identity">
-          <h1 className="game-header-title">
-            {onBack
-              ? <button type="button" onClick={onBack} title="Kembali ke katalog">{title}</button>
-              : title}
-          </h1>
+          <h1 className="game-header-title">{title}</h1>
           {(room || details || connectionLabel) && (
             <div className="game-header-meta" data-has-room={Boolean(room)}>
               {connectionLabel && (

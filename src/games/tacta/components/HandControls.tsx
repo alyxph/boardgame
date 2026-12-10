@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { playGameCues, unlockGameAudio } from '../../../audio/gameAudio';
+import { DrawFlipOverlay, type DrawFlipFlight } from '../../../components/DrawFlipOverlay';
 import { CARD_HEIGHT, CARD_WIDTH, getCardTemplate } from '../cardTemplates';
 import { TACTA_COLOR_META, type DeckCard, type PlayerColor } from '../types';
 import { CardSvgContent } from './CardSvgContent';
@@ -64,21 +65,47 @@ export function HandControls({
   const pendingDragCleanupRef = useRef<(() => void) | null>(null);
   const prevDeckCountRef = useRef(deckCount);
   const prevHandIdsRef = useRef<Set<string>>(new Set(hand.map((c) => c.id)));
-  const drawAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closedDeckBtnRef = useRef<HTMLButtonElement | null>(null);
+  const openCardRefsMap = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const flightCardMapRef = useRef<Map<string, string>>(new Map());
+  const rafRef = useRef<number | null>(null);
   const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [pendingDrawCardId, setPendingDrawCardId] = useState<string | null>(null);
-  const [recentlyDrawnId, setRecentlyDrawnId] = useState<string | null>(null);
+  const [drawFlights, setDrawFlights] = useState<DrawFlipFlight[]>([]);
+  const [hiddenCardIds, setHiddenCardIds] = useState<Set<string>>(() => new Set());
   const [deckNudging, setDeckNudging] = useState(false);
 
   useEffect(() => {
     return () => {
       pendingDragCleanupRef.current?.();
       pendingDragCleanupRef.current = null;
-      if (drawAnimTimerRef.current) clearTimeout(drawAnimTimerRef.current);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
     };
   }, []);
+
+  const handleFlightComplete = useCallback((flightId: string) => {
+    setDrawFlights((cur) => cur.filter((f) => f.id !== flightId));
+    const cardId = flightCardMapRef.current.get(flightId);
+    if (cardId) {
+      flightCardMapRef.current.delete(flightId);
+      setHiddenCardIds((cur) => {
+        if (!cur.has(cardId)) return cur;
+        const next = new Set(cur);
+        next.delete(cardId);
+        return next;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying || deckCount === 0) {
+      flightCardMapRef.current.clear();
+      setDrawFlights([]);
+      setHiddenCardIds(new Set());
+    }
+  }, [isPlaying, deckCount]);
 
   // Deteksi kartu pengganti baru saat pemain baru saja memasang 1 kartu agar terasa diambil dari tumpukan tertutup
   useEffect(() => {
@@ -170,13 +197,112 @@ export function HandControls({
 
     if (pendingDrawCardId && hand.some((c) => c.id === pendingDrawCardId)) {
       const drawnId = pendingDrawCardId;
-      setPendingDrawCardId(null);
-      setRecentlyDrawnId(drawnId);
-      if (drawAnimTimerRef.current) clearTimeout(drawAnimTimerRef.current);
-      drawAnimTimerRef.current = setTimeout(() => {
-        setRecentlyDrawnId(null);
-      }, 320);
-      onSelectCard(drawnId);
+      const drawnCard = hand.find((c) => c.id === drawnId);
+      const originRect = closedDeckBtnRef.current?.getBoundingClientRect();
+
+      if (drawnCard && originRect) {
+        setHiddenCardIds((cur) => new Set([...cur, drawnId]));
+        setPendingDrawCardId(null);
+        onSelectCard(drawnId);
+
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const targetRect = openCardRefsMap.current
+            .get(drawnId)
+            ?.getBoundingClientRect();
+          const fromX = originRect.left + originRect.width / 2;
+          const fromY = originRect.top + originRect.height / 2;
+          const toX = targetRect
+            ? targetRect.left + targetRect.width / 2
+            : fromX - 88;
+          const toY = targetRect
+            ? targetRect.top + targetRect.height / 2
+            : fromY;
+          const fid = `tacta-draw-${drawnId}-${Date.now()}`;
+          flightCardMapRef.current.set(fid, drawnId);
+
+          const tactaBackFace = (
+            <svg
+              viewBox={`-6 -6 ${CARD_WIDTH + 14} ${CARD_HEIGHT + 12}`}
+              className="w-[64px] h-[90px] sm:w-[74px] sm:h-[104px] block drop-shadow-xl"
+              aria-hidden="true"
+            >
+              <rect
+                x={0}
+                y={0}
+                width={CARD_WIDTH}
+                height={CARD_HEIGHT}
+                rx={7}
+                ry={7}
+                fill="#1E293B"
+                stroke={meta.stroke}
+                strokeWidth={2}
+              />
+              <rect
+                x={8}
+                y={8}
+                width={CARD_WIDTH - 16}
+                height={CARD_HEIGHT - 16}
+                rx={5}
+                ry={5}
+                fill="none"
+                stroke={meta.stroke}
+                strokeWidth={1.2}
+                strokeOpacity={0.45}
+                strokeDasharray="4 3"
+              />
+              <polygon
+                points="50,36 74,70 50,104 26,70"
+                fill={meta.fill}
+                stroke={meta.stroke}
+                strokeWidth={1.5}
+                strokeOpacity={0.75}
+              />
+            </svg>
+          );
+
+          const tactaFrontFace = (
+            <svg
+              viewBox={`-4 -4 ${CARD_WIDTH + 8} ${CARD_HEIGHT + 8}`}
+              className="w-[64px] h-[90px] sm:w-[74px] sm:h-[104px] block drop-shadow-xl"
+              aria-hidden="true"
+            >
+              <CardSvgContent
+                templateId={drawnCard.templateId}
+                color={myColor}
+                flipped={false}
+                isLastPlaced
+              />
+            </svg>
+          );
+
+          setDrawFlights((cur) => [
+            ...cur.slice(-3),
+            {
+              id: fid,
+              fromX,
+              fromY,
+              toX,
+              toY,
+              arcLift: 38,
+              curveX: -18,
+              fromScale: 0.96,
+              toScale: 1,
+              fromRot: 4,
+              toRot: 0,
+              durationMs: 620,
+              shadowClassName:
+                'w-[64px] h-[90px] sm:w-[74px] sm:h-[104px] rounded-xl',
+              backFace: tactaBackFace,
+              frontFace: tactaFrontFace,
+            },
+          ]);
+        });
+      } else {
+        setPendingDrawCardId(null);
+        onSelectCard(drawnId);
+      }
       return;
     }
 
@@ -364,7 +490,7 @@ export function HandControls({
                 {effectiveOpenHand.map((card, index) => {
                   const isSelected = selectedCardId === card.id;
                   const isDragging = draggingCardId === card.id;
-                  const isJustDrawn = recentlyDrawnId === card.id;
+                  const isHiddenForFlip = hiddenCardIds.has(card.id);
                   const tpl = getCardTemplate(card.templateId);
                   const offset = index - mid;
                   const baseAngle = offset * 5.5;
@@ -379,6 +505,10 @@ export function HandControls({
                   return (
                     <button
                       key={card.id}
+                      ref={(el) => {
+                        if (el) openCardRefsMap.current.set(card.id, el);
+                        else openCardRefsMap.current.delete(card.id);
+                      }}
                       type="button"
                       aria-label={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
                       title={`${outerLabel}: ${tpl.name} (${tpl.value} titik)`}
@@ -400,8 +530,11 @@ export function HandControls({
                         isSelected
                           ? 'drop-shadow-[0_8px_16px_rgba(24,59,86,0.28)]'
                           : 'hover:brightness-[1.03]',
-                        isJustDrawn ? 'tacta-card-draw' : '',
-                        isDragging ? 'opacity-25' : 'opacity-100',
+                        isHiddenForFlip
+                          ? 'opacity-0 pointer-events-none'
+                          : isDragging
+                            ? 'opacity-25'
+                            : 'opacity-100',
                       ].join(' ')}
                     >
                       <svg
@@ -425,6 +558,7 @@ export function HandControls({
               {hiddenDisplayCount > 0 && (
                 <div className="flex items-end pl-2 sm:pl-3 border-l border-slate-200/80">
                   <button
+                    ref={closedDeckBtnRef}
                     type="button"
                     onClick={handleClosedDeckTap}
                     aria-label={
@@ -544,6 +678,8 @@ export function HandControls({
           )}
         </div>
       </div>
+
+      <DrawFlipOverlay flights={drawFlights} onComplete={handleFlightComplete} />
     </footer>
   );
 }

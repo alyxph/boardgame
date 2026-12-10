@@ -18,6 +18,7 @@ import { LandingEventCardModal } from './components/LandingEventCardModal';
 import { MonopolyBoard } from './components/MonopolyBoard';
 import { MonopolyEndModal } from './components/MonopolyEndModal';
 import { MonopolyLobby } from './components/MonopolyLobby';
+import { DiceIcon, LogListIcon } from './components/MonopolyIcons';
 import { MonopolyWaitingRoom } from './components/MonopolyWaitingRoom';
 import { PropertyManagerModal } from './components/PropertyManagerModal';
 import { TileDetailModal } from './components/TileDetailModal';
@@ -30,14 +31,11 @@ import {
 } from './p2pManager';
 import { calculatePlayerNetWorth } from './rules';
 import type {
-  MonopolyEmoteEvent,
   MonopolyHostState,
   MonopolySanitizedState,
   MonopolySettings,
   TradeOffer,
 } from './types';
-
-const MONOPOLY_EMOTES = ['💸', '😎', '😱', '😂', '🔥', '🙏'] as const;
 
 interface MonopolyAppProps {
   onBackToHome: () => void;
@@ -67,13 +65,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
   const [movingPlayerId, setMovingPlayerId] = useState<string | null>(null);
   const [dicePhase, setDicePhase] = useState<'idle' | 'rolling' | 'reveal' | 'moving'>('idle');
   const [visualDice, setVisualDice] = useState<[number, number] | null>(null);
-  const [boardCallout, setBoardCallout] = useState<{
-    id: number;
-    text: string;
-    tone: 'emerald' | 'red' | 'amber';
-  } | null>(null);
   const [boardShake, setBoardShake] = useState(false);
-  const [activeEmotes, setActiveEmotes] = useState<MonopolyEmoteEvent[]>([]);
   const [cashDeltas, setCashDeltas] = useState<
     Array<{ id: string; playerId: string; delta: number }>
   >([]);
@@ -122,13 +114,6 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
     }
   }, []);
 
-  const pushEmote = useCallback((event: MonopolyEmoteEvent) => {
-    setActiveEmotes((prev) => [...prev.slice(-3), event]);
-    setTimeout(() => {
-      setActiveEmotes((prev) => prev.filter((item) => item.id !== event.id));
-    }, 1550);
-  }, []);
-
   const attachHostInstance = useCallback(
     (name: string) => {
       const host = new MonopolyPeerHost({
@@ -140,7 +125,6 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
           setGameState(nextState);
           setErrorMessage(null);
         },
-        onEmote: pushEmote,
         onError: (msg) => setErrorMessage(msg),
         onHostStatePersist: (hostState) => {
           saveGameSession<MonopolyHostState>('monopoly', {
@@ -155,7 +139,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
       hostRef.current = host;
       return host;
     },
-    [pushEmote],
+    [],
   );
 
   const attachClientInstance = useCallback(
@@ -180,7 +164,6 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
             playerName: name,
           });
         },
-        onEmote: pushEmote,
         onActionError: (msg) => setErrorMessage(msg),
         onHostClosed: (reason, canRetry = false) => {
           if (!canRetry) {
@@ -194,7 +177,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
       clientRef.current = client;
       return client;
     },
-    [pushEmote],
+    [],
   );
 
   useEffect(() => {
@@ -453,11 +436,10 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
     }
   }, [gameState, dicePhase]);
 
-  // Callout burst & getaran papan saat peristiwa penting terjadi (setelah bidak berhenti)
+  // Getaran papan saat peristiwa penalti terjadi (setelah bidak berhenti)
   useEffect(() => {
     if (!gameState || gameState.phase === 'waiting') {
       lastEventSeqRef.current = 0;
-      setBoardCallout(null);
       setBoardShake(false);
       return;
     }
@@ -474,61 +456,23 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
 
     const myName =
       gameState.players.find((p) => p.id === gameState.myPlayerId)?.name ?? null;
-    let text: string | null = null;
-    let tone: 'emerald' | 'red' | 'amber' = 'amber';
     let shake = false;
 
     for (const log of newLogs) {
-      if (log.type === 'jail' || log.type === 'bankrupt') {
-        text = log.type === 'bankrupt' ? 'BANGKRUT! 💥' : 'PULAU TERPENCIL! 🌴';
-        tone = 'red';
+      if (log.type === 'jail' || log.type === 'bankrupt' || log.type === 'tax') {
         shake = true;
-      } else if (log.type === 'rent') {
-        if (
-          log.playerId !== gameState.myPlayerId &&
-          myName &&
-          log.text.includes(`ke ${myName}`)
-        ) {
-          text = 'TERIMA SEWA! 💰';
-          tone = 'emerald';
-        } else {
-          text = 'BAYAR SEWA! 💸';
-          tone = 'red';
-          shake = true;
-        }
-      } else if (log.type === 'tax') {
+      } else if (
+        log.type === 'rent' &&
+        !(log.playerId !== gameState.myPlayerId && myName && log.text.includes(`ke ${myName}`))
+      ) {
         shake = true;
-      } else if (log.text.includes('LANDMARK')) {
-        text = 'LANDMARK! 🏛️';
-        tone = 'amber';
-      } else if (log.text.includes('mengambil alih')) {
-        text =
-          myName && log.text.includes(`milik ${myName}`)
-            ? 'KOTAMU DIAMBIL ALIH! ⚡'
-            : 'AMBIL ALIH! ⚡';
-        tone = 'amber';
-      } else if (log.text.includes('Festival Dunia') && log.text.includes('Sewa ×')) {
-        text = 'FESTIVAL! 🏆';
-        tone = 'amber';
-      } else if (log.text.includes('jackpot')) {
-        text = 'JACKPOT FESTIVAL! 🎉';
-        tone = 'emerald';
-      } else if (log.text.includes('+$200 START')) {
-        text = '+$200 START! 💰';
-        tone = 'emerald';
       }
     }
 
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    if (text) {
-      setBoardCallout({ id: gameState.lastActionSeq, text, tone });
-      timers.push(setTimeout(() => setBoardCallout(null), 1850));
-    }
-    if (shake) {
-      setBoardShake(true);
-      timers.push(setTimeout(() => setBoardShake(false), 360));
-    }
-    return () => timers.forEach(clearTimeout);
+    if (!shake) return;
+    setBoardShake(true);
+    const timer = setTimeout(() => setBoardShake(false), 360);
+    return () => clearTimeout(timer);
   }, [gameState, dicePhase]);
 
   // Munculkan kartu peristiwa bergambar saat bidak mendarat atau saat giliran dimulai di Penjara
@@ -820,11 +764,6 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
       : clientRef.current?.respondTrade(accept);
   const dispatchCancelTrade = () =>
     role === 'host' ? hostRef.current?.cancelTrade() : clientRef.current?.cancelTrade();
-  const dispatchEmote = (emoji: string) => {
-    playGameCues(['chip']);
-    if (role === 'host') hostRef.current?.sendEmote(emoji);
-    else clientRef.current?.sendEmote(emoji);
-  };
 
   // Shortcut Spasi untuk melempar dadu atau mengambil kartu saat giliran tiba
   useEffect(() => {
@@ -936,11 +875,21 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
     }
     setSelectedTileIndex(tileIndex);
   };
-  const hasPendingDebtForMe = Boolean(
+  const hasPendingModalAction = Boolean(
     isMyTurn &&
-      gameState.turnStage === 'resolve_debt' &&
-      gameState.pendingDebt?.playerId === myId,
+      !isAnimatingMove &&
+      (gameState.turnStage === 'buy_or_pass' ||
+        gameState.turnStage === 'upgrade_property' ||
+        gameState.turnStage === 'takeover_or_pass' ||
+        gameState.turnStage === 'select_festival' ||
+        gameState.turnStage === 'resolve_debt' ||
+        (gameState.turnStage === 'await_roll' && Boolean(activePlayer?.inJail))),
   );
+
+  const hasHeaderOverlayNotice =
+    copiedField === 'link' ||
+    (!isBotRoom && connectionStatus !== 'connected') ||
+    Boolean(errorMessage);
 
   return (
     <div className="game-table min-h-[100dvh] flex flex-col" data-game="monopoly">
@@ -952,7 +901,6 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
         }`}
         connection={isBotRoom ? undefined : connectionStatus}
         sticky
-        onBack={handleGoHome}
         onCopy={
           isBotRoom ? undefined : () => copyText(buildMonopolyShareUrl(gameState.roomCode), 'link')
         }
@@ -960,47 +908,51 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
         leaveLabel={isHost ? 'Tutup' : 'Keluar'}
       />
 
-      {copiedField === 'link' && (
-        <div className="bg-emerald-600 px-3 py-1 text-center text-xs font-bold text-white">
-          Link room Monopoli disalin!
-        </div>
-      )}
+      {hasHeaderOverlayNotice && (
+        <div className="pointer-events-none fixed top-14 inset-x-2 z-40 flex flex-col items-center gap-1.5">
+          {copiedField === 'link' && (
+            <div className="pointer-events-auto mnp-result-pop w-full max-w-md rounded-xl bg-emerald-600/95 px-3 py-1.5 text-center text-xs font-bold text-white shadow-lg backdrop-blur-md">
+              Link room Monopoli disalin!
+            </div>
+          )}
 
-      {!isBotRoom && connectionStatus !== 'connected' && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border-b border-amber-300 px-4 py-2 text-xs text-amber-900 font-medium"
-        >
-          <span>
-            {hostClosedInfo?.reason ||
-              statusDetail ||
-              (connectionStatus === 'connecting'
-                ? 'Menyambung ulang koneksi...'
-                : 'Koneksi sedang terputus.')}
-          </span>
-          <button
-            type="button"
-            onClick={handleManualReconnect}
-            className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold shrink-0 cursor-pointer"
-          >
-            Sambung Sekarang
-          </button>
-        </div>
-      )}
+          {!isBotRoom && connectionStatus !== 'connected' && (
+            <div
+              role="status"
+              className="pointer-events-auto mnp-result-pop w-full max-w-md flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50/95 border border-amber-300 px-3 py-2 text-xs text-amber-900 font-medium shadow-lg backdrop-blur-md"
+            >
+              <span>
+                {hostClosedInfo?.reason ||
+                  statusDetail ||
+                  (connectionStatus === 'connecting'
+                    ? 'Menyambung ulang koneksi...'
+                    : 'Koneksi sedang terputus.')}
+              </span>
+              <button
+                type="button"
+                onClick={handleManualReconnect}
+                className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Sambung Sekarang
+              </button>
+            </div>
+          )}
 
-      {errorMessage && (
-        <div
-          role="alert"
-          className="bg-red-50 border-b border-red-200 px-4 py-2 text-xs sm:text-sm font-semibold text-red-700 flex items-center justify-between gap-2"
-        >
-          <span>{errorMessage}</span>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="text-red-500 hover:text-red-700 font-bold px-2 cursor-pointer"
-          >
-            ✕
-          </button>
+          {errorMessage && (
+            <div
+              role="alert"
+              className="pointer-events-auto mnp-result-pop w-full max-w-md rounded-xl bg-red-50/95 border border-red-200 px-3 py-2 text-xs sm:text-sm font-semibold text-red-700 flex items-center justify-between gap-2 shadow-lg backdrop-blur-md"
+            >
+              <span>{errorMessage}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMessage(null)}
+                className="text-red-500 hover:text-red-700 font-bold px-2 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1051,7 +1003,11 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
                       </span>
                       <span className="font-extrabold text-slate-900 truncate">
                         {isMe ? 'Anda' : p.name}
-                        {p.inJail && !p.bankrupt ? ' 🌴' : ''}
+                        {p.inJail && !p.bankrupt && (
+                          <span className="ml-1 rounded bg-amber-200 px-1 py-0.2 text-[9px] font-black text-amber-900">
+                            ISOLASI
+                          </span>
+                        )}
                       </span>
                     </div>
                     <span className="font-black text-emerald-700 text-xs sm:text-sm shrink-0">
@@ -1071,111 +1027,73 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
             })}
           </div>
 
-          {cashNotices.length > 0 && (
-            <div className="space-y-1.5">
-              {cashNotices.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() =>
-                    setCashNotices((cur) => cur.filter((item) => item.id !== n.id))
-                  }
-                  className={`w-full rounded-xl border-2 px-3 py-2 text-left text-xs sm:text-sm font-bold shadow-sm flex items-center justify-between gap-2 cursor-pointer ${
-                    n.delta >= 0
-                      ? 'border-emerald-400 bg-emerald-50 text-emerald-950'
-                      : 'border-red-300 bg-red-50 text-red-950'
-                  }`}
-                >
-                  <span className="min-w-0 leading-snug">
-                    <strong
-                      className={
-                        n.delta >= 0 ? 'text-emerald-700 mr-1.5' : 'text-red-700 mr-1.5'
-                      }
-                    >
-                      {n.delta >= 0 ? `+$${n.delta}` : `-$${Math.abs(n.delta)}`}
-                    </strong>
-                    <span>{n.reason}</span>
-                  </span>
-                  <span className="shrink-0 rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-black text-slate-800">
-                    Kas: ${n.newCash}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="relative">
+            <MonopolyBoard
+              gameState={gameState}
+              isMyTurn={isMyTurn}
+              displayPositions={displayPositions}
+              movingPlayerId={movingPlayerId}
+              visualDice={visualDice}
+              dicePhase={dicePhase}
+              isAnimatingMove={isAnimatingMove}
+              boardShake={boardShake}
+              onSelectTile={handleSelectTile}
+              hasHiddenPendingAction={hasPendingModalAction && !showLandingCard}
+              onOpenPendingAction={() => setShowLandingCard(true)}
+              onDrawCard={dispatchDrawCard}
+            />
 
-          <MonopolyBoard
-            gameState={gameState}
-            isMyTurn={isMyTurn}
-            displayPositions={displayPositions}
-            movingPlayerId={movingPlayerId}
-            visualDice={visualDice}
-            dicePhase={dicePhase}
-            isAnimatingMove={isAnimatingMove}
-            boardCallout={boardCallout}
-            boardShake={boardShake}
-            activeEmotes={activeEmotes}
-            onSelectTile={handleSelectTile}
-            showRollCta={showRollCta}
-            onDrawCard={dispatchDrawCard}
-            onBuyProperty={dispatchBuy}
-            onDeclineProperty={dispatchDecline}
-            onUpgradeProperty={dispatchUpgrade}
-            onSkipUpgrade={dispatchSkipUpgrade}
-            onTakeoverProperty={dispatchTakeover}
-            onDeclineTakeover={dispatchDeclineTakeover}
-            onSkipFestival={dispatchSkipFestival}
-            onPayJailFine={dispatchPayJail}
-            onUseJailCard={dispatchUseJailCard}
-            onPayDebt={dispatchPayDebt}
-            onEndTurn={dispatchEndTurn}
-          />
+            {cashNotices.length > 0 && (
+              <div
+                aria-live="polite"
+                className="pointer-events-none absolute inset-x-1.5 sm:inset-x-3 top-1.5 z-30 flex flex-col items-center gap-1.5"
+              >
+                {cashNotices.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() =>
+                      setCashNotices((cur) => cur.filter((item) => item.id !== n.id))
+                    }
+                    className={`pointer-events-auto mnp-result-pop w-full max-w-xl rounded-xl border-2 px-3 py-1.5 sm:py-2 text-left text-xs sm:text-sm font-bold shadow-lg backdrop-blur-md flex items-center justify-between gap-2 cursor-pointer ${
+                      n.delta >= 0
+                        ? 'border-emerald-400/90 bg-emerald-50/95 text-emerald-950'
+                        : 'border-red-300/90 bg-red-50/95 text-red-950'
+                    }`}
+                  >
+                    <span className="min-w-0 leading-snug">
+                      <strong
+                        className={
+                          n.delta >= 0 ? 'text-emerald-700 mr-1.5' : 'text-red-700 mr-1.5'
+                        }
+                      >
+                        {n.delta >= 0 ? `+$${n.delta}` : `-$${Math.abs(n.delta)}`}
+                      </strong>
+                      <span>{n.reason}</span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-white/95 border border-slate-200 px-2 py-0.5 text-[11px] font-black text-slate-800">
+                      Kas: ${n.newCash}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
-          {/* Banner tagihan utang jika kas kurang */}
-          {hasPendingDebtForMe && gameState.pendingDebt && (
-            <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-xs sm:text-sm text-red-900 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <strong>Tagihan Tertunda ${gameState.pendingDebt.amount}</strong> (
-                {gameState.pendingDebt.reason}). Jual bangunan atau gadai properti agar kas
-                mencukupi.
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPropertiesModal(true)}
-                  className="rounded-lg bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-extrabold text-slate-950 cursor-pointer"
-                >
-                  Kelola Properti
-                </button>
-                <button
-                  type="button"
-                  disabled={(myPlayer?.cash ?? 0) < gameState.pendingDebt.amount}
-                  onClick={dispatchPayDebt}
-                  className="rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 px-3 py-1.5 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  Bayar ${gameState.pendingDebt.amount}
-                </button>
-                <button
-                  type="button"
-                  onClick={dispatchBankrupt}
-                  className="rounded-lg bg-red-700 hover:bg-red-800 px-3 py-1.5 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  Nyatakan Bangkrut
-                </button>
-              </div>
-            </div>
-          )}
-          {/* Tombol Utama Lempar Dadu */}
-          {showRollCta && (
-            <button
-              type="button"
-              onClick={dispatchRoll}
-              className="mnp-roll self-center mb-1 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:translate-y-0.5 text-slate-950 font-black text-sm sm:text-base border-2 border-yellow-100 shadow-[0_5px_0_#b45309,0_12px_24px_rgba(15,23,42,0.45)] transition cursor-pointer"
-            >
-              <span>🎲</span>
-              <span>LEMPAR DADU<span className="mnp-key-hint"> (Spasi)</span></span>
-            </button>
-          )}
+          {/* Tombol Utama Lempar Dadu (selalu terlihat agar tata letak tetap) */}
+          <button
+            type="button"
+            disabled={!showRollCta}
+            onClick={dispatchRoll}
+            className={`mnp-roll self-center mb-1 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl font-black text-sm sm:text-base border-2 transition ${
+              showRollCta
+                ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:translate-y-0.5 text-slate-950 border-yellow-100 shadow-[0_5px_0_#b45309,0_12px_24px_rgba(15,23,42,0.45)] cursor-pointer'
+                : 'bg-slate-200 text-slate-400 border-slate-300 shadow-[0_5px_0_#cbd5e1] cursor-not-allowed'
+            }`}
+          >
+            <DiceIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span>LEMPAR DADU<span className="mnp-key-hint"> (Spasi)</span></span>
+          </button>
 
           {/* Bar Aksi Ringkas 1 Baris di Bawah Papan */}
           <div className="grid grid-cols-3 gap-1.5">
@@ -1197,9 +1115,10 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
             <button
               type="button"
               onClick={() => setShowDetailModal(true)}
-              className="min-h-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-2 text-xs font-bold text-slate-800 shadow-xs cursor-pointer"
+              className="min-h-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-2 text-xs font-bold text-slate-800 shadow-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              📋 Detail &amp; Log
+              <LogListIcon className="w-3.5 h-3.5 text-slate-600" />
+              <span>Catatan</span>
             </button>
           </div>
         </div>
@@ -1220,7 +1139,12 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
         open={showPropertiesModal}
         gameState={gameState}
         isMyTurn={isMyTurn}
-        onClose={() => setShowPropertiesModal(false)}
+        onClose={() => {
+          setShowPropertiesModal(false);
+          if (isMyTurn && gameState.turnStage === 'resolve_debt') {
+            setShowLandingCard(true);
+          }
+        }}
         onBuildHouse={dispatchBuildHouse}
         onSellHouse={dispatchSellHouse}
         onMortgage={dispatchMortgage}
@@ -1242,12 +1166,14 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
         onPass={dispatchAuctionPass}
       />
 
-      <MonopolyEndModal
-        gameState={gameState}
-        isHost={isHost}
-        onPlayAgain={() => hostRef.current?.playAgain()}
-        onLeave={handleLeaveRoom}
-      />
+      {!isAnimatingMove && (
+        <MonopolyEndModal
+          gameState={gameState}
+          isHost={isHost}
+          onPlayAgain={() => hostRef.current?.playAgain()}
+          onLeave={handleLeaveRoom}
+        />
+      )}
 
       <LandingEventCardModal
         open={showLandingCard && !isAnimatingMove}
@@ -1265,6 +1191,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
         onPayJailFine={dispatchPayJail}
         onUseJailCard={dispatchUseJailCard}
         onPayDebt={dispatchPayDebt}
+        onDeclareBankruptcy={dispatchBankrupt}
         onOpenProperties={() => setShowPropertiesModal(true)}
         onEndTurn={dispatchEndTurn}
       />
@@ -1280,7 +1207,7 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
               <h2 className="text-sm font-black text-slate-900">
-                Detail &amp; Catatan Permainan
+                Catatan Permainan
               </h2>
               <button
                 type="button"
@@ -1292,41 +1219,14 @@ export function MonopolyApp({ onBackToHome, initialRoomCode = '' }: MonopolyAppP
               </button>
             </div>
 
-            <div className="p-4 space-y-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  Reaksi Cepat
-                </p>
-                <div className="flex items-center justify-between gap-1.5 rounded-xl bg-slate-100 px-2.5 py-2">
-                  {MONOPOLY_EMOTES.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      onClick={() => {
-                        dispatchEmote(emoji);
-                        setShowDetailModal(false);
-                      }}
-                      aria-label={`Kirim reaksi ${emoji}`}
-                      className="h-9 w-9 rounded-lg bg-white hover:bg-amber-50 active:scale-90 text-lg shadow-xs transition-transform cursor-pointer"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  Catatan Permainan
-                </p>
-                <ul className="max-h-72 overflow-y-auto space-y-1.5 text-xs text-slate-700 pr-1">
-                  {[...gameState.logs].reverse().slice(0, 30).map((entry) => (
-                    <li key={entry.seq} className="leading-snug border-b border-slate-100 pb-1.5">
-                      {entry.text}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <div className="p-4">
+              <ul className="max-h-72 overflow-y-auto space-y-1.5 text-xs text-slate-700 pr-1">
+                {[...gameState.logs].reverse().slice(0, 30).map((entry) => (
+                  <li key={entry.seq} className="leading-snug border-b border-slate-100 pb-1.5">
+                    {entry.text}
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>

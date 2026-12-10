@@ -1,6 +1,7 @@
 import type { SanitizedGameState, SequenceFinishReason, TeamColor } from '../types/game';
 import { TEAM_LABELS } from '../types/game';
 import { getTeamsForCount } from '../game/rules';
+import { GameResultSplash } from './GameResultSplash';
 
 interface GameOverModalProps {
   state: SanitizedGameState;
@@ -59,13 +60,20 @@ export function GameOverModal({
   const didIWin = Boolean(state.winnerTeam && myPlayer?.team === state.winnerTeam);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="game-over-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+    <GameResultSplash
+      eventKey={`seq-${state.winnerTeam ?? 'draw'}-${state.sequences.length}-${state.finishReason ?? ''}`}
+      outcome={!state.winnerTeam ? 'draw' : didIWin ? 'victory' : 'defeat'}
+      sublabel={state.winnerTeam ? 'Juara Pertandingan Sequence' : 'Pertandingan Imbang'}
+      winnerName={state.winnerTeam ? TEAM_LABELS[state.winnerTeam] : 'Hasil Seri'}
+      badgeText={winners.length > 0 ? winners.map((p) => p.name).join(', ') : undefined}
     >
-      <div className="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-lg p-6 space-y-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="game-over-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      >
+        <div className="card-flip-in w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-lg p-6 space-y-4">
         <div className="space-y-2">
           <span
             className={`inline-block text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded ${
@@ -143,6 +151,7 @@ export function GameOverModal({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </GameResultSplash>
   );
 }

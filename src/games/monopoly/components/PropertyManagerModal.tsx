@@ -98,7 +98,7 @@ export function PropertyManagerModal({
                           ? 'Tergadai'
                           : tile.kind === 'property'
                             ? own.houses === 5
-                              ? `🏛️ Landmark (${tile.landmarkName ?? tile.name})`
+                              ? `Landmark (${tile.landmarkName ?? tile.name})`
                               : getBuildingLabel(own.houses)
                             : tile.kind === 'railroad'
                               ? 'Pulau Wisata'

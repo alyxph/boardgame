@@ -34,12 +34,6 @@ import { PlayerHand } from '../../components/PlayerHand';
 import { GameSidebar } from '../../components/GameSidebar';
 import { GameOverModal } from '../../components/GameOverModal';
 
-const VICTORY_BANNER_STYLE: Record<TeamColor, string> = {
-  blue: 'bg-[#1E40AF] border-[#1E3A8A] text-white',
-  green: 'bg-[#16A34A] border-[#15803D] text-white',
-  red: 'bg-[#DC2626] border-[#991B1B] text-white',
-};
-
 interface SequenceAppProps {
   onBackToHome: () => void;
   initialRoomCode?: string;
@@ -64,7 +58,6 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [boardZoomed, setBoardZoomed] = useState(false);
   const [showMobileInfo, setShowMobileInfo] = useState(false);
-  const [showGameOverModal, setShowGameOverModal] = useState(false);
 
   // Jaga layar HP tetap menyala selama berada di dalam room aktif
   useWakeLock(Boolean(gameState));
@@ -198,18 +191,6 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     }
   }, [gameState, selectedCardId]);
 
-  // Tampilkan banner pemenang terlebih dahulu di atas papan selama 2,5 detik sebelum modal selesai muncul
-  useEffect(() => {
-    if (gameState?.phase !== 'finished') {
-      setShowGameOverModal(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setShowGameOverModal(true);
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [gameState?.phase]);
-
   const handleCreateRoom = useCallback(
     (playerName: string, botCount: 0 | 1 | 2) => {
       teardownNetwork();
@@ -218,7 +199,11 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
       setRole('host');
 
       const host = attachHostInstance(playerName);
-      host.start(playerIdRef.current, playerName, botCount);
+      if (botCount > 0) {
+        host.startBotMatch(playerIdRef.current, playerName, botCount);
+      } else {
+        host.start(playerIdRef.current, playerName, botCount);
+      }
     },
     [teardownNetwork, attachHostInstance],
   );
@@ -479,6 +464,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
   }
 
   // Layar Permainan Utama (single-viewport di HP, 2 kolom di desktop)
+  const isBotRoom = gameState.roomCode === 'MODE-BOT';
   const disconnectedPlayers = gameState.players.filter((p) => !p.connected);
   const currentTurnPlayer = gameState.players.find(
     (p) => p.id === gameState.currentTurnPlayerId,
@@ -489,13 +475,12 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
     <div className="game-table h-[100dvh] lg:h-auto lg:min-h-screen flex flex-col overflow-hidden lg:overflow-visible" data-game="sequence">
       <GameHeader
         title="Sequence"
-        room={gameState.roomCode}
+        room={isBotRoom ? 'Lawan Bot' : gameState.roomCode}
         details={myPlayer ? `${myPlayer.name} · ${TEAM_LABELS[myPlayer.team]}` : undefined}
         connection={connectionStatus}
-        onBack={handleGoHome}
         onInfo={() => setShowMobileInfo(true)}
         onLeave={handleLeaveRoom}
-        leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}
+        leaveLabel={isBotRoom ? 'Keluar' : role === 'host' ? 'Tutup Room' : 'Keluar'}
       />
 
       {/* Banner reconnecting otomatis untuk Host maupun Client */}
@@ -526,45 +511,6 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
               </button>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Banner pengumuman pemenang / seri sebelum modal ringkasan muncul */}
-      {gameState.phase === 'finished' && !showGameOverModal && (
-        <div className="shrink-0 max-w-7xl w-full mx-auto px-2.5 sm:px-4 pt-2">
-          <div
-            role="status"
-            aria-live="polite"
-            className={`rounded-xl border-2 px-4 py-2.5 shadow-md flex items-center justify-between gap-3 ${
-              gameState.winnerTeam
-                ? VICTORY_BANNER_STYLE[gameState.winnerTeam]
-                : 'bg-slate-700 border-slate-900 text-white'
-            }`}
-          >
-            <div>
-              <p className="text-sm sm:text-base font-extrabold tracking-wide uppercase">
-                {gameState.winnerTeam
-                  ? `${TEAM_LABELS[gameState.winnerTeam]} Menang!`
-                  : 'Pertandingan Seri!'}
-              </p>
-              <p className="text-xs opacity-90">
-                {gameState.winMode === 'exhaust'
-                  ? gameState.finishReason === 'board_full'
-                    ? 'Papan penuh — pemenang ditentukan dari skor Sequence terbanyak.'
-                    : gameState.finishReason === 'cards_exhausted'
-                      ? 'Seluruh kartu habis — pemenang ditentukan dari skor Sequence terbanyak.'
-                      : 'Tidak ada langkah tersisa — pemenang ditentukan dari skor Sequence terbanyak.'
-                  : `Berhasil menyelesaikan ${gameState.targetSequences} Sequence.`}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowGameOverModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-semibold shrink-0 transition-colors"
-            >
-              Lanjut
-            </button>
-          </div>
         </div>
       )}
 
@@ -669,7 +615,7 @@ export function SequenceApp({ onBackToHome, initialRoomCode: propRoomCode }: Seq
         </div>
       )}
 
-      {gameState.phase === 'finished' && showGameOverModal && (
+      {gameState.phase === 'finished' && (
         <GameOverModal
           state={gameState}
           isHost={role === 'host'}

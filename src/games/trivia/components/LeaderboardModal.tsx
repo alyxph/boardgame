@@ -1,3 +1,4 @@
+import { GameResultSplash } from '../../../components/GameResultSplash';
 import type { TriviaPlayer } from '../types';
 
 interface LeaderboardModalProps {
@@ -32,14 +33,21 @@ export function LeaderboardModal({
 
   const topThree = ranked.slice(0, 3);
 
-  return (
+  const topWinner = ranked[0];
+  const isDraw =
+    ranked.length > 1 &&
+    ranked[0].score === ranked[1].score &&
+    ranked[0].correctCount === ranked[1].correctCount;
+  const didIWin = Boolean(topWinner && topWinner.id === myPlayerId);
+
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'finished' ? 'Podium Akhir Trivia' : 'Peringkat Sementara'}
-      className="fixed inset-0 z-40 bg-slate-900/55 flex items-center justify-center p-4"
+      className={`fixed inset-0 ${mode === 'finished' ? 'z-50' : 'z-40'} bg-slate-900/55 flex items-center justify-center p-4`}
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
+      <div className="card-flip-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
         <div className="text-center space-y-1">
           <span className="inline-block px-3 py-0.5 rounded-full bg-[#183B56] text-white text-[11px] font-bold uppercase tracking-wide">
             {mode === 'finished'
@@ -162,4 +170,20 @@ export function LeaderboardModal({
       </div>
     </div>
   );
+
+  if (mode === 'finished') {
+    return (
+      <GameResultSplash
+        eventKey={`trv-${topWinner?.id ?? 'end'}-${topWinner?.score ?? 0}-${totalRounds}`}
+        outcome={isDraw ? 'draw' : didIWin ? 'victory' : 'defeat'}
+        sublabel={isDraw ? 'Pertandingan Imbang' : 'Juara 1 Kuis Trivia'}
+        winnerName={isDraw ? 'Hasil Seri' : (topWinner?.name ?? 'Pemenang')}
+        badgeText={topWinner ? `${topWinner.score} POIN` : undefined}
+      >
+        {modalContent}
+      </GameResultSplash>
+    );
+  }
+
+  return modalContent;
 }

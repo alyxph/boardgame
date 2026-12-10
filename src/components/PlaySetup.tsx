@@ -47,16 +47,14 @@ export function ModePicker({
   );
 }
 
-export function PlayNavigation({ onBack }: { onBack?: () => void }) {
+export function PlayNavigation() {
   return (
     <header className="play-nav">
       <div className="play-container play-nav-inner">
-        {onBack ? (
-          <button type="button" onClick={onBack} className="play-brand play-back">
-            <span className="play-brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
-            <span><strong>Meja Main</strong><small>Kembali ke katalog</small></span>
-          </button>
-        ) : <strong className="play-brand">Meja Main</strong>}
+        <span className="play-brand">
+          <span className="play-brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
+          <strong>Meja Main</strong>
+        </span>
         <GameGuideButton inInfo className="play-nav-guide" />
       </div>
     </header>
@@ -76,7 +74,7 @@ export function PlaySetup({
 
   return (
     <div className="play-page">
-      <PlayNavigation onBack={onBack} />
+      <PlayNavigation />
 
       <main className="play-container setup-layout">
         <section className={`setup-cover tone-${info.tone}`} aria-labelledby="setup-game-title">
@@ -93,6 +91,11 @@ export function PlaySetup({
             <GameSoundButton light />
           </div>
           {children}
+          {onBack && (
+            <button type="button" className="play-panel-exit" onClick={onBack}>
+              Keluar
+            </button>
+          )}
         </section>
       </main>
     </div>
@@ -140,7 +143,7 @@ export function PlayWaitingRoom({
 
   return (
     <div className="play-page" data-game={game}>
-      <PlayNavigation onBack={onBack} />
+      <PlayNavigation />
 
       {banner && <div className="play-container pt-4">{banner}</div>}
 
@@ -213,6 +216,11 @@ export function PlayWaitingRoom({
             <GameSoundButton light />
           </div>
           {children}
+          {onBack && (
+            <button type="button" className="play-panel-exit" onClick={onBack}>
+              Keluar
+            </button>
+          )}
         </section>
       </main>
     </div>

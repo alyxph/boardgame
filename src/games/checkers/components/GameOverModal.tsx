@@ -1,3 +1,4 @@
+import { GameResultSplash } from '../../../components/GameResultSplash';
 import { CHECKERS_COLOR_LABEL, type CheckersState, type PieceColor } from '../types';
 
 interface GameOverModalProps {
@@ -42,13 +43,22 @@ export function GameOverModal({
   const reasonText = state.endReason ? END_REASON_TEXT[state.endReason] : '';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chk-gameover-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+    <GameResultSplash
+      eventKey={`chk-${state.winnerColor ?? 'draw'}-${state.endReason ?? ''}-${state.capturedByColor.black}-${state.capturedByColor.white}`}
+      outcome={state.isDraw ? 'draw' : didWin ? 'victory' : 'defeat'}
+      sublabel={state.isDraw ? 'Pertandingan Imbang' : 'Juara Checkers'}
+      winnerName={state.isDraw ? 'Hasil Seri' : (winnerPlayer?.name ?? 'Pemenang')}
+      badgeText={
+        state.winnerColor ? `Bidak ${CHECKERS_COLOR_LABEL[state.winnerColor]}` : undefined
+      }
     >
-      <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-6 space-y-5">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="chk-gameover-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+      >
+        <div className="card-flip-in w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-6 space-y-5">
         <div className="text-center space-y-1.5">
           <span
             className={`inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
@@ -113,6 +123,7 @@ export function GameOverModal({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </GameResultSplash>
   );
 }

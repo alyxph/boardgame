@@ -132,7 +132,6 @@ export class UnoPeerHost {
   private peers = new Map<string, PeerEntry>();
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private catchTimer: ReturnType<typeof setTimeout> | null = null;
-  private botEmoteTimer: ReturnType<typeof setTimeout> | null = null;
   private rebindTimer: ReturnType<typeof setTimeout> | null = null;
   private verifyTimer: ReturnType<typeof setTimeout> | null = null;
   private relaySweepTimer: ReturnType<typeof setInterval> | null = null;
@@ -554,41 +553,6 @@ export class UnoPeerHost {
 
     this.scheduleBotTurn();
     this.scheduleBotCatchCheck();
-    this.scheduleBotReaction();
-  }
-
-  private scheduleBotReaction(): void {
-    if (this.botEmoteTimer) {
-      clearTimeout(this.botEmoteTimer);
-      this.botEmoteTimer = null;
-    }
-    if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
-    const last = this.state.lastAction;
-    if (!last) return;
-
-    const isDramatic =
-      last.type === 'play_uno' ||
-      last.type === 'catch_uno' ||
-      last.card?.value === 'draw2' ||
-      last.card?.value === 'wild4';
-    if (!isDramatic || Math.random() >= 0.6) return;
-
-    const bots = this.state.players.filter((p) => p.isBot && p.id !== last.playerId);
-    if (bots.length === 0) return;
-    const reactor = bots[Math.floor(Math.random() * bots.length)];
-    const pool =
-      last.type === 'catch_uno'
-        ? ['😂', '😱', '👏']
-        : last.card?.value === 'wild4' || last.card?.value === 'draw2'
-          ? ['😱', '😤', '🔥']
-          : ['👏', '🔥', '😎'];
-    const emoji = pool[Math.floor(Math.random() * pool.length)];
-
-    this.botEmoteTimer = setTimeout(() => {
-      this.botEmoteTimer = null;
-      if (this.destroyed || !this.state) return;
-      this.dispatchEmote(reactor.id, emoji);
-    }, 450);
   }
 
   private scheduleBotTurn(): void {
@@ -634,17 +598,13 @@ export class UnoPeerHost {
           this.broadcastState();
         }
       }
-    }, 800);
+    }, 950);
   }
 
   private scheduleBotCatchCheck(): void {
     if (this.catchTimer) {
       clearTimeout(this.catchTimer);
       this.catchTimer = null;
-    }
-    if (this.botEmoteTimer) {
-      clearTimeout(this.botEmoteTimer);
-      this.botEmoteTimer = null;
     }
     if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
 
@@ -688,10 +648,6 @@ export class UnoPeerHost {
     if (this.catchTimer) {
       clearTimeout(this.catchTimer);
       this.catchTimer = null;
-    }
-    if (this.botEmoteTimer) {
-      clearTimeout(this.botEmoteTimer);
-      this.botEmoteTimer = null;
     }
     if (this.relaySweepTimer) {
       clearInterval(this.relaySweepTimer);

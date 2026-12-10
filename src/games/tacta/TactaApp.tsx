@@ -1105,7 +1105,6 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
               : undefined
         }
         connection={connectionStatus}
-        onBack={handleGoHome}
         onCopy={
           gameState.roomCode !== 'MODE-BOT'
             ? () => copyToClipboard(buildTactaShareUrl(gameState.roomCode), 'link')
@@ -1257,6 +1256,7 @@ export function TactaApp({ onBackToHome, initialRoomCode = '' }: TactaAppProps) 
           players={gameState.players}
           scores={gameState.scores}
           winnerIds={gameState.winnerIds}
+          myPlayerId={myId}
           wonByTieBreaker={gameState.wonByTieBreaker}
           role={role}
           highlightedPlayerId={highlightedPlayerId}

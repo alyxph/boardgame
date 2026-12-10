@@ -9,6 +9,7 @@ import {
   getUpgradeCost,
 } from '../rules';
 import type { MonopolySanitizedState } from '../types';
+import { FestivalIcon, LandmarkIcon, LockIcon } from './MonopolyIcons';
 import { TileIllustrationSvg } from './TileIllustrationSvg';
 
 interface LandingEventCardModalProps {
@@ -27,6 +28,7 @@ interface LandingEventCardModalProps {
   onPayJailFine: () => void;
   onUseJailCard: () => void;
   onPayDebt: () => void;
+  onDeclareBankruptcy: () => void;
   onOpenProperties: () => void;
   onEndTurn: () => void;
 }
@@ -47,6 +49,7 @@ export function LandingEventCardModal({
   onPayJailFine,
   onUseJailCard,
   onPayDebt,
+  onDeclareBankruptcy,
   onOpenProperties,
   onEndTurn,
 }: LandingEventCardModalProps) {
@@ -148,10 +151,10 @@ export function LandingEventCardModal({
         ? `Ini aset milikmu sendiri (${tile.name}) yang sedang digadai. Tebus gadai untuk mengaktifkan kembali sewanya.`
         : gameState.turnStage === 'upgrade_property'
           ? own.houses >= 3
-            ? `${tile.name} siap ditingkatkan menjadi 🏛️ LANDMARK (${tile.landmarkName ?? tile.name})! Landmark kebal dari ambil alih lawan.`
+            ? `${tile.name} siap ditingkatkan menjadi LANDMARK (${tile.landmarkName ?? tile.name})! Landmark kebal dari ambil alih lawan.`
             : `Kamu kembali singgah di ${tile.name} (${getBuildingLabel(own.houses)})! Tingkatkan bangunan untuk menaikkan tarif sewa.`
           : own.houses === 5
-            ? `Selamat datang di 🏛️ Landmark ${tile.landmarkName ?? tile.name} milikmu sendiri!`
+            ? `Selamat datang di Landmark ${tile.landmarkName ?? tile.name} milikmu sendiri!`
             : `Selamat datang di ${tile.name} (${getBuildingLabel(own.houses)}) milikmu sendiri!`;
     } else if (own.mortgaged) {
       description = `${tile.name} milik ${owner?.name ?? 'lawan'} sedang digadaikan, sehingga kamu tidak perlu membayar sewa.`;
@@ -163,7 +166,7 @@ export function LandingEventCardModal({
           : gameState.turnStage === 'takeover_or_pass'
             ? `Kamu membayar sewa $${rent} ke ${owner?.name ?? 'lawan'}. Karena belum berstatus Landmark, kamu bisa mengambil alih ${tile.name} sekarang!`
             : own.houses === 5
-              ? `Kamu mendarat di 🏛️ Landmark ${tile.landmarkName ?? tile.name} milik ${owner?.name ?? 'lawan'} dan membayar sewa $${rent}. Landmark kebal ambil alih!`
+              ? `Kamu mendarat di Landmark ${tile.landmarkName ?? tile.name} milik ${owner?.name ?? 'lawan'} dan membayar sewa $${rent}. Landmark kebal ambil alih!`
               : `Kamu mendarat di ${tile.name} milik ${owner?.name ?? 'lawan'} dan membayar sewa sebesar $${rent}.`;
     }
   }
@@ -270,8 +273,9 @@ export function LandingEventCardModal({
                     >
                       <div className="text-[10px] font-black">{getBuildingLabel(lv)}</div>
                       {locked ? (
-                        <div className="text-[9px] font-bold text-slate-500 mt-0.5">
-                          🔒 Singgah
+                        <div className="inline-flex items-center justify-center gap-0.5 text-[9px] font-bold text-slate-500 mt-0.5">
+                          <LockIcon className="w-2.5 h-2.5" />
+                          <span>Singgah</span>
                         </div>
                       ) : (
                         <div className="text-[10px] font-extrabold text-emerald-700">
@@ -329,11 +333,24 @@ export function LandingEventCardModal({
                               : 'border-slate-200 bg-slate-100 text-slate-400'
                         }`}
                       >
-                        <div className="font-black">
-                          {lv === 5 ? '🏛️ LM' : getBuildingLabel(lv)}
+                        <div className="font-black inline-flex items-center justify-center gap-0.5">
+                          {lv === 5 ? (
+                            <>
+                              <LandmarkIcon className="w-2.5 h-2.5" />
+                              <span>LM</span>
+                            </>
+                          ) : (
+                            getBuildingLabel(lv)
+                          )}
                         </div>
-                        <div className="text-[9px] font-bold">
-                          {isBuilt ? '✓ Jadi' : isNext ? `+$${cost}` : '🔒'}
+                        <div className="text-[9px] font-bold inline-flex items-center justify-center gap-0.5">
+                          {isBuilt ? (
+                            '✓ Jadi'
+                          ) : isNext ? (
+                            `+$${cost}`
+                          ) : (
+                            <LockIcon className="w-2.5 h-2.5" />
+                          )}
                         </div>
                         <div className="text-[8.5px]">Sewa ${tile.rents?.[lv]}</div>
                       </div>
@@ -342,8 +359,9 @@ export function LandingEventCardModal({
                 </div>
                 {own.houses >= 3 && (
                   <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-2 text-center space-y-0.5">
-                    <div className="text-xs font-black text-amber-900">
-                      🏛️ LANDMARK: {tile.landmarkName ?? tile.name}
+                    <div className="text-xs font-black text-amber-900 inline-flex items-center justify-center gap-1">
+                      <LandmarkIcon className="w-3.5 h-3.5" />
+                      <span>LANDMARK: {tile.landmarkName ?? tile.name}</span>
                     </div>
                     <div className="text-[11px] text-amber-800">
                       Sewa melonjak ${tile.rents[own.houses]} →{' '}
@@ -377,8 +395,9 @@ export function LandingEventCardModal({
                     }}
                     className="w-full flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-left text-xs cursor-pointer"
                   >
-                    <span className="font-extrabold text-slate-900">
-                      🏆 {t.name}
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900">
+                      <FestivalIcon className="w-3.5 h-3.5 text-amber-600" />
+                      <span>{t.name}</span>
                     </span>
                     <span className="font-black text-amber-800">
                       ${currentRent} → ${boostedRent} (×{nextMult})
@@ -479,9 +498,10 @@ export function LandingEventCardModal({
                         onClose();
                         onUpgradeProperty(5);
                       }}
-                      className="min-h-11 rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-700 disabled:bg-slate-300 text-xs sm:text-sm font-black text-amber-950 cursor-pointer"
+                      className="min-h-11 rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-700 disabled:bg-slate-300 text-xs sm:text-sm font-black text-amber-950 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      🏛️ Landmark (${getUpgradeCost(tile, own.houses, 5)})
+                      <LandmarkIcon className="w-3.5 h-3.5" />
+                      <span>Landmark (${getUpgradeCost(tile, own.houses, 5)})</span>
                     </button>
                   ) : (
                     <button
@@ -553,27 +573,39 @@ export function LandingEventCardModal({
             )}
 
             {gameState.turnStage === 'resolve_debt' && gameState.pendingDebt && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenProperties();
+                    }}
+                    className="min-h-11 rounded-xl bg-amber-500 hover:bg-amber-600 text-xs font-extrabold text-slate-950 cursor-pointer"
+                  >
+                    Kelola Properti
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activePlayer.cash < gameState.pendingDebt.amount}
+                    onClick={() => {
+                      onClose();
+                      onPayDebt();
+                    }}
+                    className="min-h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-xs font-extrabold text-white cursor-pointer"
+                  >
+                    Bayar (${gameState.pendingDebt.amount})
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
-                    onOpenProperties();
+                    onDeclareBankruptcy();
                   }}
-                  className="min-h-11 rounded-xl bg-amber-500 hover:bg-amber-600 text-xs font-extrabold text-slate-950 cursor-pointer"
+                  className="w-full min-h-10 rounded-xl bg-red-700 hover:bg-red-800 text-xs font-extrabold text-white cursor-pointer"
                 >
-                  Kelola Properti
-                </button>
-                <button
-                  type="button"
-                  disabled={activePlayer.cash < gameState.pendingDebt.amount}
-                  onClick={() => {
-                    onClose();
-                    onPayDebt();
-                  }}
-                  className="min-h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  Bayar (${gameState.pendingDebt.amount})
+                  Nyatakan Bangkrut
                 </button>
               </div>
             )}
@@ -602,7 +634,7 @@ export function LandingEventCardModal({
                 }}
                 className="min-h-11 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs sm:text-sm font-black text-slate-950 cursor-pointer"
               >
-                Oke, Lanjut
+                Tutup
               </button>
             ) : (
               !(
@@ -626,7 +658,7 @@ export function LandingEventCardModal({
                   onClick={onClose}
                   className="min-h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer"
                 >
-                  Oke, Tutup
+                  Tutup
                 </button>
               )
             )}

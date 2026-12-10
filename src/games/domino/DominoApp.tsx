@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { GameHeader } from '../../components/GameHeader';
+import { GameResultSplash } from '../../components/GameResultSplash';
 import { ModePicker, PlaySetup, PlayWaitingRoom } from '../../components/PlaySetup';
 import { GameGuideButton, useGameGuideOnStart } from '../../components/GameGuide';
 import { getDominoCues } from '../../audio/gameSoundCues';
@@ -725,7 +726,6 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
         room={gameState.roomCode === 'MODE-BOT' ? 'Lawan Bot' : gameState.roomCode}
         details={myPlayer?.team ? `${myPlayer.name} · ${DOMINO_TEAM_LABELS[myPlayer.team]}` : myPlayer?.name}
         connection={connectionStatus}
-        onBack={handleGoHome}
         onInfo={() => setShowMobileInfo(true)}
         onLeave={handleLeaveRoom}
         leaveLabel={
@@ -822,14 +822,44 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
       )}
 
       {/* Modal Hasil Ronde / Pertandingan Selesai */}
-      {(gameState.phase === 'round_over' || gameState.phase === 'finished') && summary && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Ringkasan Ronde Domino"
-          className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4"
-        >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+      {(gameState.phase === 'round_over' || gameState.phase === 'finished') && summary && (() => {
+        const isMatchOver = gameState.phase === 'finished';
+        const me = gameState.players.find((p) => p.id === gameState.myPlayerId);
+        const winTeam = isMatchOver ? gameState.winnerTeam : summary.winnerTeam;
+        const winPid = isMatchOver ? gameState.winnerPlayerId : summary.winnerPlayerId;
+        const isDraw = isMatchOver ? !winTeam && !winPid : summary.isDraw;
+        const didIWin = isDraw
+          ? false
+          : gameState.mode === 'team2v2'
+            ? Boolean(winTeam && me?.team === winTeam)
+            : Boolean(winPid && winPid === gameState.myPlayerId);
+        const winName = isDraw
+          ? 'Hasil Seri'
+          : gameState.mode === 'team2v2' && winTeam
+            ? DOMINO_TEAM_LABELS[winTeam]
+            : gameState.players.find((p) => p.id === winPid)?.name ?? 'Pemain';
+
+        return (
+          <GameResultSplash
+            eventKey={`dom-${gameState.phase}-${summary.roundNumber}-${winPid ?? winTeam ?? 'draw'}`}
+            outcome={
+              isDraw ? 'draw' : didIWin ? 'victory' : isMatchOver ? 'defeat' : 'round_over'
+            }
+            sublabel={isMatchOver ? 'Juara Domino' : `Ronde ${summary.roundNumber} Selesai`}
+            winnerName={winName}
+            badgeText={
+              !isDraw && summary.pointsAwarded > 0
+                ? `+${summary.pointsAwarded} POIN`
+                : undefined
+            }
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Ringkasan Ronde Domino"
+              className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4"
+            >
+              <div className="card-flip-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 {gameState.phase === 'finished'
@@ -959,7 +989,9 @@ export function DominoApp({ onBackToHome, initialRoomCode = '' }: DominoAppProps
             </div>
           </div>
         </div>
-      )}
+          </GameResultSplash>
+        );
+      })()}
     </div>
   );
 }

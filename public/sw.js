@@ -1,9 +1,10 @@
-const CACHE_NAME = 'boardgame-pwa-v2';
+const CACHE_NAME = 'boardgame-pwa-v3';
 const APP_SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/fonts/bricolage-grotesque-latin.woff2',
   '/images/sequence-cover.jpg',
   '/images/guess-who-cover.jpg',
 ];

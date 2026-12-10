@@ -7,6 +7,7 @@ interface UnoCardViewProps {
   playable?: boolean;
   shaking?: boolean;
   isNew?: boolean;
+  enterAnim?: boolean;
   size?: 'sm' | 'md' | 'lg';
   disabled?: boolean;
   onClick?: () => void;
@@ -123,6 +124,7 @@ export function UnoCardView({
   playable = false,
   shaking = false,
   isNew = false,
+  enterAnim = false,
   size = 'md',
   disabled = false,
   onClick,
@@ -143,6 +145,10 @@ export function UnoCardView({
         } ${className}`}
       >
         <div className="w-full h-full rounded-[inherit] bg-[#0F172A] relative overflow-hidden flex items-center justify-center">
+          <div
+            className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/15 via-transparent to-black/25"
+            aria-hidden="true"
+          />
           <div
             className="w-[78%] h-[68%] rounded-[50%] bg-[#DC2626] -rotate-[22deg] flex items-center justify-center shadow-inner border-2 border-amber-300/80"
           >
@@ -167,6 +173,8 @@ export function UnoCardView({
       aria-label={label}
       title={label}
       className={`${SIZE_CLASS[size]} relative shrink-0 bg-white p-[3px] sm:p-1 shadow-md border transition-transform duration-150 select-none ${
+        enterAnim ? 'uno-hand-card-enter' : ''
+      } ${
         playable
           ? 'border-amber-300 ring-2 ring-amber-300 -translate-y-3 sm:-translate-y-4 shadow-[0_10px_22px_rgba(250,204,21,0.38)]'
           : 'border-slate-300'
@@ -185,6 +193,11 @@ export function UnoCardView({
         className="w-full h-full rounded-[inherit] relative overflow-hidden flex items-center justify-center"
         style={{ backgroundColor: fillHex }}
       >
+        {/* Kilau ringan kartu */}
+        <div
+          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/25 via-transparent to-black/15"
+          aria-hidden="true"
+        />
         {/* Sudut kiri atas */}
         <span
           className={`absolute top-1 left-1.5 font-black leading-none text-white drop-shadow-sm ${

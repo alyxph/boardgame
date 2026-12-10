@@ -26,7 +26,7 @@ import {
 } from './sequenceDetector';
 
 export const VALID_PLAYER_COUNTS = [2, 3, 4, 6, 8, 9, 10, 12] as const;
-export const MAX_BOTS = 2;
+export const MAX_BOTS = 3;
 const MAX_ACTION_LOG = 25;
 
 export function getCardsPerPlayer(playerCount: number): number {
@@ -324,7 +324,7 @@ export function addBotPlayer(
     return { state, error: 'Room sudah penuh (maksimal 12 pemain).' };
   }
 
-  // Pilih nomor bot yang belum terpakai (1 atau 2)
+  // Pilih nomor bot yang belum terpakai.
   let botNumber = 1;
   while (state.players.some((p) => p.id === `bot-${botNumber}`)) {
     botNumber++;
@@ -388,8 +388,8 @@ export function removeBotPlayer(
     teamCount = 3;
   }
 
-  if (teamCount === 2 && state.teamCount === 3) {
-    remaining = rebalancePlayers(remaining, 2);
+  if (teamCount !== state.teamCount) {
+    remaining = rebalancePlayers(remaining, teamCount);
   }
 
   return {

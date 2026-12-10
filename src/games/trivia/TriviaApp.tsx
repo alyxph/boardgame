@@ -568,7 +568,6 @@ export function TriviaApp({ onBackToHome, initialRoomCode = '' }: TriviaAppProps
         room={isBotRoom ? 'Lawan Bot' : gameState.roomCode}
         details={`Soal ${Math.min(gameState.roundIndex + 1, gameState.totalRounds)}/${gameState.totalRounds}`}
         connection={connectionStatus}
-        onBack={handleGoHome}
         onCopy={
           !isBotRoom
             ? () => copyToClipboard(buildTriviaShareUrl(gameState.roomCode), 'link')

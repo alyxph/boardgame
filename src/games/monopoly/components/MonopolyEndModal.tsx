@@ -1,3 +1,4 @@
+import { GameResultSplash } from '../../../components/GameResultSplash';
 import { MONOPOLY_TOKENS } from '../boardData';
 import { calculatePlayerNetWorth } from '../rules';
 import type { MonopolySanitizedState } from '../types';
@@ -29,13 +30,26 @@ export function MonopolyEndModal({
     });
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="mnp-end-title"
+    <GameResultSplash
+      eventKey={`mnp-${gameState.winnerId ?? 'end'}-${gameState.roundNumber}`}
+      outcome={
+        !gameState.winnerId
+          ? 'draw'
+          : gameState.winnerId === gameState.myPlayerId
+            ? 'victory'
+            : 'defeat'
+      }
+      sublabel={!gameState.winnerId ? 'Pertandingan Imbang' : 'Juara Monopoli'}
+      winnerName={!gameState.winnerId ? 'Hasil Seri' : (winner?.name ?? 'Pemenang')}
+      badgeText={gameState.winReason ?? `${gameState.roundNumber} Ronde`}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mnp-end-title"
+      >
+        <div className="card-flip-in w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
         <div className="text-center">
           <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold uppercase text-amber-800">
             Permainan Selesai
@@ -97,7 +111,11 @@ export function MonopolyEndModal({
 
         <div className="flex flex-col gap-2">
           {isHost ? (
-            <button type="button" onClick={onPlayAgain} className="play-action">
+            <button
+              type="button"
+              onClick={onPlayAgain}
+              className="w-full min-h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 text-sm font-extrabold text-white shadow-sm cursor-pointer"
+            >
               Main Lagi
             </button>
           ) : (
@@ -115,5 +133,6 @@ export function MonopolyEndModal({
         </div>
       </div>
     </div>
+    </GameResultSplash>
   );
 }

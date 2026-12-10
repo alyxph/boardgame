@@ -896,7 +896,6 @@ export function CheckersApp({
         }
         connection={connectionStatus}
         sticky
-        onBack={handleGoHome}
         onCopy={
           !isBotRoom
             ? () => copyToClipboard(buildCheckersShareUrl(gameState.roomCode), 'link')

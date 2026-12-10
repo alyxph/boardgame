@@ -1,6 +1,18 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DrawFlipOverlay, type DrawFlipFlight } from '../../components/DrawFlipOverlay';
 import { DominoTileView } from './DominoTileView';
 import { formatDominoLabel, getPlayableSides, hasPlayableTile } from './rules';
 import type { DominoSanitizedState, DominoSide, DominoTile } from './types';
+
+function DominoTileBack() {
+  return (
+    <div className="w-10 h-20 sm:w-11 sm:h-[88px] rounded-lg bg-[#183B56] border-2 border-[#FFFDF7] p-1.5 shadow-2xl flex items-center justify-center">
+      <div className="w-full h-full rounded-[5px] border border-amber-300/60 bg-gradient-to-b from-[#1e496b] to-[#0f2940] flex items-center justify-center">
+        <div className="w-4 h-4 rotate-45 border border-amber-300/80 bg-amber-400/20" />
+      </div>
+    </div>
+  );
+}
 
 interface DominoHandProps {
   state: DominoSanitizedState;
@@ -22,6 +34,103 @@ export function DominoHand({
   onPassTurn,
 }: DominoHandProps) {
   const hand = state.myHand;
+  const dockRef = useRef<HTMLElement | null>(null);
+  const handRowRef = useRef<HTMLDivElement | null>(null);
+  const tileRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevHandIdsRef = useRef<Set<string> | null>(null);
+  const flightTileMapRef = useRef<Map<string, string>>(new Map());
+  const rafRef = useRef<number | null>(null);
+
+  const [flights, setFlights] = useState<DrawFlipFlight[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const handleFlightComplete = useCallback((flightId: string) => {
+    setFlights((cur) => cur.filter((f) => f.id !== flightId));
+    const tileId = flightTileMapRef.current.get(flightId);
+    if (tileId) {
+      flightTileMapRef.current.delete(flightId);
+      setHiddenIds((cur) => {
+        if (!cur.has(tileId)) return cur;
+        const next = new Set(cur);
+        next.delete(tileId);
+        return next;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const nextIds = new Set(hand.map((t) => t.id));
+    if (state.phase !== 'playing' || hand.length === 0) {
+      prevHandIdsRef.current = nextIds;
+      flightTileMapRef.current.clear();
+      setFlights([]);
+      setHiddenIds(new Set());
+      return;
+    }
+
+    const prevIds = prevHandIdsRef.current;
+    prevHandIdsRef.current = nextIds;
+    if (!prevIds || prevIds.size === 0) return;
+
+    const addedTiles = hand.filter((t) => !prevIds.has(t.id));
+    if (addedTiles.length === 0 || addedTiles.length > 3) return;
+
+    const addedIds = addedTiles.map((t) => t.id);
+    setHiddenIds((cur) => new Set([...cur, ...addedIds]));
+
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const rowEl = handRowRef.current;
+      if (rowEl && rowEl.scrollWidth > rowEl.clientWidth) {
+        rowEl.scrollLeft = rowEl.scrollWidth;
+      }
+
+      const dockRect = dockRef.current?.getBoundingClientRect();
+      const originX = window.innerWidth / 2;
+      const originY = dockRect
+        ? Math.max(96, dockRect.top - 150)
+        : window.innerHeight * 0.42;
+
+      const spawned: DrawFlipFlight[] = [];
+      addedTiles.forEach((tile, i) => {
+        const slotEl = tileRefsMap.current.get(tile.id);
+        const slotRect = slotEl?.getBoundingClientRect();
+        const targetX = slotRect ? slotRect.left + slotRect.width / 2 : window.innerWidth - 56;
+        const targetY = slotRect ? slotRect.top + slotRect.height / 2 : window.innerHeight - 64;
+        const fid = `dom-draw-${tile.id}-${Date.now()}`;
+        flightTileMapRef.current.set(fid, tile.id);
+
+        spawned.push({
+          id: fid,
+          fromX: originX,
+          fromY: originY,
+          toX: targetX,
+          toY: targetY,
+          arcLift: 38,
+          curveX: 24,
+          fromScale: 0.9,
+          toScale: 1,
+          fromRot: -6,
+          toRot: 0,
+          durationMs: 600,
+          delayMs: i * 90,
+          shadowClassName: 'w-10 h-20 sm:w-11 sm:h-[88px] rounded-lg',
+          backFace: <DominoTileBack />,
+          frontFace: <DominoTileView tile={tile} orientation="vertical" size="md" />,
+        });
+      });
+
+      setFlights((cur) => [...cur.slice(-5), ...spawned]);
+    });
+  }, [hand, state.phase]);
+
   const selectedTile: DominoTile | null =
     hand.find((t) => t.id === selectedTileId) ?? null;
   const currentTurnPlayer =
@@ -50,6 +159,7 @@ export function DominoHand({
 
   return (
     <section
+      ref={dockRef}
       aria-label="Kartu domino di tangan Anda"
       className={`game-dock relative z-20 shrink-0 ${sectionTopBorder} px-2.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] lg:rounded-xl lg:border lg:p-4`}
     >
@@ -192,7 +302,10 @@ export function DominoHand({
       )}
 
       {/* Daftar kartu di tangan */}
-      <div className="mt-1 flex min-h-[86px] items-center justify-center-safe gap-1.5 overflow-x-auto px-1.5 pb-1 pt-2 sm:gap-2">
+      <div
+        ref={handRowRef}
+        className="mt-1 flex min-h-[86px] items-center justify-center-safe gap-1.5 overflow-x-auto px-1.5 pb-1 pt-2 sm:gap-2"
+      >
         {hand.length === 0 ? (
           <p className="text-xs text-slate-400 py-4">Tidak ada kartu di tangan.</p>
         ) : (
@@ -204,20 +317,32 @@ export function DominoHand({
             const selected = selectedTileId === tile.id;
 
             return (
-              <DominoTileView
+              <div
                 key={tile.id}
-                tile={tile}
-                orientation="vertical"
-                size="md"
-                selected={selected}
-                playable={playable}
-                dimmed={isMyTurn && !playable && !selected}
-                onClick={() => onSelectTile(selected ? null : tile.id)}
-              />
+                ref={(el) => {
+                  if (el) tileRefsMap.current.set(tile.id, el);
+                  else tileRefsMap.current.delete(tile.id);
+                }}
+                className={`shrink-0 ${
+                  hiddenIds.has(tile.id) ? 'opacity-0 pointer-events-none' : ''
+                }`}
+              >
+                <DominoTileView
+                  tile={tile}
+                  orientation="vertical"
+                  size="md"
+                  selected={selected}
+                  playable={playable}
+                  dimmed={isMyTurn && !playable && !selected}
+                  onClick={() => onSelectTile(selected ? null : tile.id)}
+                />
+              </div>
             );
           })
         )}
       </div>
+
+      <DrawFlipOverlay flights={flights} onComplete={handleFlightComplete} />
     </section>
   );
 }

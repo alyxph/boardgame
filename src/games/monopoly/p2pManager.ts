@@ -41,7 +41,6 @@ import {
   upgradeCurrentProperty,
   useJailFreeCard,
 } from './rules';
-import { BOARD_TILES } from './boardData';
 import type {
   MonopolyClientMessage,
   MonopolyEmoteEvent,
@@ -151,7 +150,6 @@ export class MonopolyPeerHost {
   private relay: RelayHostChannel | null = null;
   private peers = new Map<string, PeerEntry>();
   private botTimer: ReturnType<typeof setTimeout> | null = null;
-  private botEmoteTimer: ReturnType<typeof setTimeout> | null = null;
   private rebindTimer: ReturnType<typeof setTimeout> | null = null;
   private verifyTimer: ReturnType<typeof setTimeout> | null = null;
   private relaySweepTimer: ReturnType<typeof setInterval> | null = null;
@@ -645,48 +643,6 @@ export class MonopolyPeerHost {
     }
 
     this.scheduleBotStep();
-    this.scheduleBotReaction();
-  }
-
-  private scheduleBotReaction(): void {
-    if (this.botEmoteTimer) {
-      clearTimeout(this.botEmoteTimer);
-      this.botEmoteTimer = null;
-    }
-    if (this.destroyed || !this.state || this.state.phase !== 'playing') return;
-    const last = this.state.logs[this.state.logs.length - 1];
-    if (!last) return;
-
-    const actor = last.playerId
-      ? this.state.players.find((p) => p.id === last.playerId)
-      : null;
-    const actorTile = actor ? BOARD_TILES[actor.position] : null;
-    const expensiveBuy = last.type === 'buy' && (actorTile?.price ?? 0) >= 260;
-    const isDramatic =
-      last.type === 'jail' ||
-      last.type === 'rent' ||
-      last.type === 'bankrupt' ||
-      expensiveBuy;
-    if (!isDramatic || Math.random() >= 0.55) return;
-
-    const bots = this.state.players.filter(
-      (p) => p.isBot && !p.bankrupt && p.id !== last.playerId,
-    );
-    if (bots.length === 0) return;
-    const reactor = bots[Math.floor(Math.random() * bots.length)];
-    const pool =
-      last.type === 'jail' || last.type === 'bankrupt'
-        ? ['😂', '😱', '🙏']
-        : last.type === 'rent'
-          ? ['💸', '😎', '😂']
-          : ['🔥', '💸', '👏'];
-    const emoji = pool[Math.floor(Math.random() * pool.length)];
-
-    this.botEmoteTimer = setTimeout(() => {
-      this.botEmoteTimer = null;
-      if (this.destroyed || !this.state) return;
-      this.dispatchEmote(reactor.id, emoji);
-    }, 500);
   }
 
   private getPendingBotId(): string | null {
@@ -716,10 +672,6 @@ export class MonopolyPeerHost {
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
-    }
-    if (this.botEmoteTimer) {
-      clearTimeout(this.botEmoteTimer);
-      this.botEmoteTimer = null;
     }
     const botId = this.getPendingBotId();
     if (this.destroyed || !this.state || !botId) return;
@@ -840,10 +792,6 @@ export class MonopolyPeerHost {
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
-    }
-    if (this.botEmoteTimer) {
-      clearTimeout(this.botEmoteTimer);
-      this.botEmoteTimer = null;
     }
     if (this.relaySweepTimer) {
       clearInterval(this.relaySweepTimer);

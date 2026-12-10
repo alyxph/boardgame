@@ -14,12 +14,11 @@ interface GameHUDProps {
   onToggleCamera: () => void;
   onCopyLink: () => void;
   onLeaveRoom: () => void;
-  onGoHome: () => void;
 }
 
 export function GameHUD({
   state, myPlayerId, role, connectionStatus, cameraPreset, copiedLink,
-  onToggleCamera, onCopyLink, onLeaveRoom, onGoHome,
+  onToggleCamera, onCopyLink, onLeaveRoom,
 }: GameHUDProps) {
   const activePlayer = state.players[state.currentTurnIndex];
   const isMyTurn = state.phase === 'playing' && activePlayer?.id === myPlayerId;
@@ -32,7 +31,6 @@ export function GameHUD({
       title="Quoridor"
       room={copiedLink ? 'Link disalin' : state.roomCode}
       connection={connectionStatus}
-      onBack={onGoHome}
       onCopy={onCopyLink}
       onLeave={onLeaveRoom}
       leaveLabel={role === 'host' ? 'Tutup Room' : 'Keluar'}

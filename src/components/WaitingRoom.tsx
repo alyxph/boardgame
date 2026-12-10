@@ -49,6 +49,7 @@ export function WaitingRoom({
 }: WaitingRoomProps) {
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
 
+  const isBotRoom = state.roomCode === 'MODE-BOT';
   const botCount = state.players.filter((p) => p.isBot).length;
   const teams = getTeamsForCount(state.teamCount);
   const allowedTeamCounts = getAllowedTeamCounts(state.players.length);
@@ -96,14 +97,14 @@ export function WaitingRoom({
   return (
     <PlayWaitingRoom
       game="sequence"
-      isBotRoom={false}
-      roomCode={state.roomCode}
+      isBotRoom={isBotRoom}
+      roomCode={isBotRoom ? undefined : state.roomCode}
       connectionStatus={connectionStatus}
       copiedField={copiedField}
-      onCopyCode={() => handleCopy('code')}
-      onCopyLink={() => handleCopy('link')}
+      onCopyCode={isBotRoom ? undefined : () => handleCopy('code')}
+      onCopyLink={isBotRoom ? undefined : () => handleCopy('link')}
       onLeaveRoom={onLeaveRoom}
-      leaveLabel={isHost ? 'Tutup Room' : 'Keluar Room'}
+      leaveLabel={isBotRoom ? 'Ganti Mode' : isHost ? 'Tutup Room' : 'Keluar Room'}
       onBack={onBackToHome}
       panelTitle="Pemain & tim"
     >

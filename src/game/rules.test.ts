@@ -309,7 +309,7 @@ describe('Deteksi Sequence Resmi (Corner FREE, Overlap Maks 1, Deret 6-9 vs 10)'
 });
 
 describe('Bot AI di Lobby & Pengambilan Keputusan', () => {
-  it('mengizinkan penambahan 1-2 Bot AI, otomatis mengatur tim, dan menolak bot ke-3', () => {
+  it('mengizinkan 2 lawan 2 dengan 3 Bot AI dan menolak bot ke-4', () => {
     let state = createInitialHostState('SEQ-9999', { id: 'host', name: 'Host' });
 
     const b1 = addBotPlayer(state);
@@ -324,9 +324,30 @@ describe('Bot AI di Lobby & Pengambilan Keputusan', () => {
     expect(b2.state.teamCount).toBe(3);
 
     const b3 = addBotPlayer(b2.state);
-    expect(b3.error).toBeDefined();
+    expect(b3.error).toBeUndefined();
+    expect(b3.state.players.length).toBe(4);
+    expect(b3.state.teamCount).toBe(2);
+    expect(
+      ['blue', 'green'].map((team) =>
+        b3.state.players.filter((player) => player.team === team).length,
+      ),
+    ).toEqual([2, 2]);
+    expect(startGame(b3.state, () => 0.33).error).toBeUndefined();
 
-    // Hapus bot kedua -> kembali ke 2 pemain & 2 tim
+    const b4 = addBotPlayer(b3.state);
+    expect(b4.error).toBeDefined();
+
+    // Hapus bot ketiga -> tim kembali seimbang untuk 3 pemain.
+    const removedThird = removeBotPlayer(b3.state, 'bot-3');
+    expect(removedThird.error).toBeUndefined();
+    expect(removedThird.state.teamCount).toBe(3);
+    expect(
+      ['blue', 'green', 'red'].map((team) =>
+        removedThird.state.players.filter((player) => player.team === team).length,
+      ),
+    ).toEqual([1, 1, 1]);
+
+    // Hapus bot kedua -> kembali ke 2 pemain & 2 tim.
     const removed = removeBotPlayer(b2.state, 'bot-2');
     expect(removed.error).toBeUndefined();
     expect(removed.state.players.length).toBe(2);
